@@ -1,0 +1,279 @@
+/**
+ * Types for the Admin Visual Template Builder.
+ * All positions and dimensions on the canvas are stored in millimetres (mm)
+ * to guarantee 1:1 fidelity with A4 paper and Playwright PDF generation.
+ */
+
+export type ComponentType =
+  | "text"
+  | "image"
+  | "line"
+  | "rectangle"
+  | "circle"
+  | "table"
+  | "signature";
+
+export interface ComponentPosition {
+  x: number; // in mm
+  y: number; // in mm
+}
+
+export interface ComponentDimensions {
+  width: number; // in mm
+  height: number; // in mm
+}
+
+export interface DataBindingConfig {
+  isDynamic: boolean;
+  field: string; // e.g. "patient.name", "admission.ipdNumber"
+  fallback: string;
+  condition?: string; // e.g. "hasValue", "empty"
+  repeatingField?: string; // for dynamic table rows (e.g. "medications", "investigations")
+}
+
+export interface TextProperties {
+  text?: string;
+  fontFamily?: string;
+  fontSize?: number; // in pt
+  fontWeight?: "normal" | "bold" | "500" | "600" | "700";
+  fontStyle?: "normal" | "italic";
+  textDecoration?: "none" | "underline";
+  color?: string;
+  align?: "left" | "center" | "right" | "justify";
+  lineHeight?: number;
+  letterSpacing?: number;
+  isHandwritten?: boolean; // Kalam font style
+}
+
+export interface ImageProperties {
+  url?: string;
+  fit?: "contain" | "cover" | "fill";
+  opacity?: number;
+  borderRadius?: number; // in mm
+}
+
+export interface ShapeProperties {
+  stroke?: string;
+  strokeWidth?: number; // in mm
+  strokeDash?: number[];
+  fill?: string;
+  borderRadius?: number; // in mm
+}
+
+export interface TableCell {
+  id?: string;
+  type?: "text" | "image";
+  content?: string;
+  imageUrl?: string;
+  assetId?: string;
+  align?: "left" | "center" | "right";
+  fontWeight?: "normal" | "bold";
+  fontSize?: number;
+  color?: string;
+  backgroundColor?: string;
+}
+
+export interface TableProperties {
+  headers?: string[];
+  showHeader?: boolean;
+  rows?: (string | TableCell)[][];
+  headerBg?: string;
+  headerColor?: string;
+  borderColor?: string;
+  borderWidth?: number; // in mm
+  borderStyle?: "solid" | "dashed" | "dotted" | "double" | "none";
+  borderRadius?: number; // in mm
+  colWidths?: number[]; // percentages or mm
+  cellPadding?: number;
+  isDynamicRows?: boolean;
+  repeatingField?: string;
+  cellBorderHorizontal?: boolean;
+  cellBorderVertical?: boolean;
+}
+
+export interface SignatureProperties {
+  signerRole?: string;
+  signerName?: string;
+  signatureUrl?: string;
+  showDate?: boolean;
+  showLine?: boolean;
+}
+
+export type ComponentProperties = TextProperties &
+  ImageProperties &
+  ShapeProperties &
+  TableProperties &
+  SignatureProperties & {
+    content?: string;
+    label?: string;
+    strokeColor?: string;
+    strokeStyle?: string;
+    backgroundColor?: string;
+    columns?: any[];
+    [key: string]: any;
+  };
+
+export interface BuilderComponent {
+  id: string;
+  pageId?: string;
+  type: ComponentType;
+  name?: string;
+  position: ComponentPosition;
+  dimensions: ComponentDimensions;
+  properties: ComponentProperties;
+  dataBinding?: DataBindingConfig;
+  assetId?: string | null;
+  asset?: {
+    id: string;
+    name: string;
+    secureUrl: string;
+    category?: string | null;
+  } | null;
+  zIndex: number;
+}
+
+export type TemplateComponentData = BuilderComponent;
+export type TemplatePageData = BuilderPage;
+export type TemplateData = BuilderTemplate;
+
+export interface BuilderPage {
+  id?: string;
+  templateId?: string;
+  pageNumber: number;
+  width: number; // default 210 mm
+  height: number; // default 297 mm
+  background?: string;
+  metadata?: Record<string, unknown>;
+  components: BuilderComponent[];
+}
+
+export interface BuilderTemplate {
+  id: string;
+  name: string;
+  slug?: string | null;
+  description?: string | null;
+  category?: string | null;
+  status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  currentVersion: number;
+  noteType?: string | null;
+  componentKey?: string | null;
+  version: number;
+  isActive: boolean;
+  createdById?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  pages: BuilderPage[];
+  versions?: BuilderTemplateVersion[];
+}
+
+export interface BuilderTemplateVersion {
+  id: string;
+  templateId: string;
+  versionNumber: number;
+  snapshot: {
+    template: Partial<BuilderTemplate>;
+    pages: BuilderPage[];
+  };
+  status: string;
+  createdAt: string;
+  createdById?: string | null;
+  createdBy?: { name: string; email: string };
+}
+
+export interface BuilderAsset {
+  id: string;
+  name: string;
+  category?: string | null;
+  cloudinaryPublicId: string;
+  secureUrl: string;
+  resourceType: string;
+  format?: string | null;
+  fileSize?: number | null;
+  folder: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Standard data-binding fields catalog
+ */
+export interface DataBindingField {
+  key: string;
+  label: string;
+  category: "Patient" | "Admission" | "Clinical" | "Hospital" | "Signatures" | "Repeating Lists";
+  description: string;
+  sampleValue: string | Record<string, unknown>[];
+}
+
+export const SUPPORTED_DATA_FIELDS: DataBindingField[] = [
+  // Patient
+  { key: "patient.name", label: "Patient Name", category: "Patient", description: "Full name of patient", sampleValue: "Ramesh Sharma" },
+  { key: "patient.patientNumber", label: "Patient / Reg. No.", category: "Patient", description: "Unique registration number", sampleValue: "REG-202611001" },
+  { key: "patient.age", label: "Age", category: "Patient", description: "Patient age in years", sampleValue: "45" },
+  { key: "patient.gender", label: "Gender", category: "Patient", description: "Gender", sampleValue: "Male" },
+  { key: "patient.phone", label: "Phone", category: "Patient", description: "Contact telephone", sampleValue: "9876543210" },
+  { key: "patient.address", label: "Address", category: "Patient", description: "Residential address", sampleValue: "123 Medical Enclave, City" },
+
+  // Admission
+  { key: "admission.ipdNumber", label: "IPD Number", category: "Admission", description: "Inpatient admission ID", sampleValue: "IPD-2026-889" },
+  { key: "admission.admissionDate", label: "Admission Date", category: "Admission", description: "Date of admission", sampleValue: "15-Nov-2026" },
+  { key: "admission.dischargeDate", label: "Discharge Date", category: "Admission", description: "Date of discharge", sampleValue: "20-Nov-2026" },
+  { key: "admission.primaryDiagnosis", label: "Primary Diagnosis", category: "Admission", description: "Main clinical diagnosis", sampleValue: "Acute Appendicitis with Localized Peritonitis" },
+  { key: "admission.secondaryDiagnosis", label: "Secondary Diagnosis", category: "Admission", description: "Secondary comorbidities", sampleValue: "Hypertension (Grade I)" },
+  { key: "admission.ward", label: "Ward", category: "Admission", description: "Assigned hospital ward", sampleValue: "Surgical Ward - 3rd Floor" },
+  { key: "admission.unit", label: "Unit", category: "Admission", description: "Clinical specialty unit", sampleValue: "General Surgery Unit-II" },
+  { key: "admission.consultant", label: "Consultant In-Charge", category: "Admission", description: "Senior treating clinician", sampleValue: "Dr. A. K. Verma, MS, MCh" },
+
+  // Clinical Details
+  { key: "clinical.chiefComplaints", label: "Chief Complaints", category: "Clinical", description: "Presenting complaints with duration", sampleValue: "1. Right lower quadrant pain x 2 days\n2. Nausea and vomiting x 1 day\n3. Low-grade fever x 2 days" },
+  { key: "clinical.hopi", label: "History of Presenting Illness (HOPI)", category: "Clinical", description: "Narrative history of presentation", sampleValue: "Patient presented with acute onset periumbilical pain shifting to right iliac fossa, exacerbated by movement, associated with anorexia." },
+  { key: "clinical.examination", label: "Examination Findings", category: "Clinical", description: "Physical & systemic examination findings", sampleValue: "Tenderness and guarding over McBurney's point. Rebound tenderness present. Vitals: BP 124/82 mmHg, Pulse 86/min, Temp 99.4°F." },
+  { key: "clinical.hospitalCourse", label: "Hospital Course", category: "Clinical", description: "Summary of inpatient stay and management", sampleValue: "Admitted and taken up for Emergency Laparoscopic Appendectomy. Post-operative period was uneventful. Tolerated oral diet on POD 1." },
+  { key: "clinical.investigationSummary", label: "Investigations Summary", category: "Clinical", description: "Summary of laboratory & imaging reports", sampleValue: "CBC: TLC 14,200/uL, Hb 13.8 g/dL. USG Abdomen: Inflamed, non-compressible appendix (diameter 8.2mm)." },
+  { key: "clinical.conditionAtDischarge", label: "Condition at Discharge", category: "Clinical", description: "Patient status on discharge", sampleValue: "Hemodynamically stable, afebrile, wound clean and dry, bowel sounds active, walking comfortably." },
+  { key: "clinical.dischargeAdvice", label: "Discharge Advice", category: "Clinical", description: "Medications, precautions & follow-up instructions", sampleValue: "1. Tab Cefixime 200mg BD x 5 days\n2. Tab Paracetamol 650mg SOS\n3. Suture removal in OPD on Day 8\n4. Review after 5 days" },
+
+  // Vitals
+  { key: "vitals.temp", label: "Temperature", category: "Clinical", description: "Body temperature", sampleValue: "98.6 °F" },
+  { key: "vitals.pulse", label: "Pulse", category: "Clinical", description: "Pulse rate", sampleValue: "78 /min" },
+  { key: "vitals.bp", label: "Blood Pressure", category: "Clinical", description: "Blood pressure", sampleValue: "120/80 mmHg" },
+  { key: "vitals.rr", label: "Respiratory Rate", category: "Clinical", description: "Respiratory rate", sampleValue: "18 /min" },
+  { key: "vitals.weight", label: "Weight", category: "Clinical", description: "Weight in kg", sampleValue: "68 kg" },
+  { key: "vitals.height", label: "Height", category: "Clinical", description: "Height in cm", sampleValue: "172 cm" },
+
+  // Hospital Info
+  { key: "hospital.name", label: "Hospital Name", category: "Hospital", description: "Hospital title", sampleValue: "VYAS SUPER SPECIALITY HOSPITAL" },
+  { key: "hospital.tagline", label: "Hospital Tagline", category: "Hospital", description: "Hospital motto or tagline", sampleValue: "Super Speciality Care with Feelings" },
+  { key: "hospital.address", label: "Hospital Address", category: "Hospital", description: "Address & phone", sampleValue: "123 Medical Road, City — Phone: 0123-456789" },
+  { key: "hospital.logo", label: "Hospital Logo URL", category: "Hospital", description: "Logo image URL", sampleValue: "" },
+
+  // Signatures
+  { key: "signature.consultant", label: "Consultant Signature Image", category: "Signatures", description: "Consultant verified signature image URL", sampleValue: "" },
+  { key: "signature.resident", label: "Resident Doctor Signature", category: "Signatures", description: "Resident doctor signature image URL", sampleValue: "" },
+
+  // Repeating Lists (for dynamic tables)
+  {
+    key: "list.medications",
+    label: "Medication List (Repeating)",
+    category: "Repeating Lists",
+    description: "Dynamic list of medicines: Name, Dose, Route, Frequency, Duration",
+    sampleValue: [
+      { medicine: "Tab Cefixime", dose: "200 mg", route: "Oral", frequency: "1-0-1", duration: "5 days" },
+      { medicine: "Tab Pantoprazole", dose: "40 mg", route: "Oral", frequency: "1-0-0 (B/F)", duration: "7 days" },
+      { medicine: "Tab Paracetamol", dose: "650 mg", route: "Oral", frequency: "SOS", duration: "3 days" },
+    ],
+  },
+  {
+    key: "list.investigations",
+    label: "Investigations List (Repeating)",
+    category: "Repeating Lists",
+    description: "Dynamic list of tests: Test Name, Result, Normal Range",
+    sampleValue: [
+      { test: "Hemoglobin", result: "13.6 g/dL", normal: "13.0 - 17.0" },
+      { test: "Total Leukocyte Count (TLC)", result: "12,400 /uL", normal: "4,000 - 11,000" },
+      { test: "Serum Creatinine", result: "0.9 mg/dL", normal: "0.7 - 1.2" },
+      { test: "Random Blood Sugar", result: "110 mg/dL", normal: "70 - 140" },
+    ],
+  },
+];

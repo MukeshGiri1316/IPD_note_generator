@@ -52,10 +52,12 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  documents         Document[]        @relation("CreatedBy")
+  documents          Document[]        @relation("CreatedBy")
   approvedDocuments  Document[]        @relation("ApprovedBy")
   documentVersions   DocumentVersion[]
   auditLogs          AuditLog[]
+  createdTemplates   Template[]        @relation("TemplateCreatedBy")
+  templateVersions   TemplateVersion[] @relation("TemplateVersionCreatedBy")
 }
 
 model Patient {
@@ -102,19 +104,105 @@ model Admission {
 }
 
 model Template {
-  id           String   @id @default(cuid())
-  name         String
-  slug         String   @unique
-  description  String?
-  noteType     NoteType
-  componentKey String
-  version      Int      @default(1)
-  placeholders Json
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String    @id @default(cuid())
+  name           String
+  slug           String?   @unique
+  description    String?
+  category       String?   @default("GENERAL")
+  status         String    @default("DRAFT") // DRAFT, PUBLISHED, ARCHIVED
+  currentVersion Int       @default(1)
+  noteType       NoteType?
+  componentKey   String?
+  version        Int       @default(1)
+  placeholders   Json?
+  isActive       Boolean   @default(true)
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
+  createdBy User?             @relation("TemplateCreatedBy", fields: [createdById], references: [id])
+  pages     TemplatePage[]
+  versions  TemplateVersion[]
   documents Document[]
+
+  @@index([status])
+  @@index([category])
+  @@index([createdById])
+}
+
+model TemplatePage {
+  id         String   @id @default(cuid())
+  templateId String
+  pageNumber Int
+  width      Float    @default(210) // mm
+  height     Float    @default(297) // mm
+  background String?  @default("#ffffff")
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  template   Template            @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  components TemplateComponent[]
+
+  @@unique([templateId, pageNumber])
+  @@index([templateId])
+}
+
+model TemplateComponent {
+  id          String   @id @default(cuid())
+  pageId      String
+  type        String   // text, image, line, rectangle, circle, table, signature
+  name        String?
+  position    Json     // { x: number, y: number } in mm
+  dimensions  Json     // { width: number, height: number } in mm
+  properties  Json     // styling props
+  dataBinding Json?    // { isDynamic: boolean, field: string, fallback: string, condition?: string }
+  assetId     String?
+  zIndex      Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  page  TemplatePage   @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  asset TemplateAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([pageId])
+  @@index([assetId])
+}
+
+model TemplateAsset {
+  id                 String   @id @default(cuid())
+  name               String
+  category           String?  @default("common") // common, consultants, templates
+  cloudinaryPublicId String   @unique
+  secureUrl          String
+  resourceType       String   @default("image")
+  format             String?
+  fileSize           Int?
+  folder             String   @default("ipd-notes/common/")
+  metadata           Json?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  components TemplateComponent[]
+
+  @@index([category])
+  @@index([folder])
+}
+
+model TemplateVersion {
+  id            String   @id @default(cuid())
+  templateId    String
+  versionNumber Int
+  snapshot      Json     // complete snapshot of template, pages, and components
+  status        String   @default("PUBLISHED") // PUBLISHED, DRAFT
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  template  Template @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation("TemplateVersionCreatedBy", fields: [createdById], references: [id])
+
+  @@unique([templateId, versionNumber])
+  @@index([templateId])
 }
 
 model Document {
@@ -175,4 +263,3 @@ model AuditLog {
   @@index([userId])
   @@index([createdAt])
 }
-

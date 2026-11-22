@@ -32,7 +32,7 @@ async function resolveAdmissionId(
 
 export async function GET(
   request: NextRequest,
-  context?: { params?: Promise<{ admissionId: string }> | { admissionId: string } }
+  { params }: { params: Promise<{ admissionId: string }> }
 ) {
   try {
     try {
@@ -41,7 +41,7 @@ export async function GET(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const admissionId = await resolveAdmissionId(request, context);
+    const { admissionId } = await params;
 
     if (!admissionId) {
       return NextResponse.json({ error: "admissionId is required" }, { status: 400 });
@@ -84,7 +84,7 @@ export async function GET(
 
 export async function PUT(
   request: NextRequest,
-  context?: { params?: Promise<{ admissionId: string }> | { admissionId: string } }
+  { params }: { params: Promise<{ admissionId: string }> }
 ) {
   try {
     let session;
@@ -94,7 +94,7 @@ export async function PUT(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const admissionId = await resolveAdmissionId(request, context);
+    const { admissionId } = await params;
     if (!admissionId) {
       return NextResponse.json({ error: "admissionId is required" }, { status: 400 });
     }

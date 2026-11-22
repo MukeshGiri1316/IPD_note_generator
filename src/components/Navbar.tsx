@@ -41,6 +41,7 @@ export default function Navbar() {
     { href: "/dashboard", label: "Dashboard" },
     { href: "/patients", label: "Patients & Admissions" },
     { href: "/documents", label: "IPD Documents" },
+    { href: "/admin/templates", label: "Template Builder 🎨" },
     { href: "/", label: "Lab Reports" },
   ];
 

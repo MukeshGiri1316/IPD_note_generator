@@ -1,0 +1,111 @@
+"use client";
+
+import React from "react";
+import dynamic from "next/dynamic";
+import { useTemplateBuilderStore } from "@/lib/template-builder/store";
+
+// Dynamically import KonvaStage with SSR disabled because Konva requires window/canvas
+const KonvaStage = dynamic(() => import("./KonvaStage"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-full w-full items-center justify-center bg-slate-200">
+      <div className="flex flex-col items-center gap-2">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
+        <span className="text-sm font-medium text-slate-600">Loading Canvas...</span>
+      </div>
+    </div>
+  ),
+});
+
+export default function CanvasContainer() {
+  const {
+    pages,
+    currentPageIndex,
+    setCurrentPageIndex,
+    addPage,
+    removePage,
+  } = useTemplateBuilderStore();
+
+  const totalPages = pages.length;
+
+  return (
+    <div className="relative flex flex-1 flex-col h-full overflow-hidden bg-slate-100">
+      {/* Canvas Area */}
+      <div className="flex-1 overflow-auto">
+        <KonvaStage />
+      </div>
+
+      {/* Bottom Page Navigation Bar */}
+      <div className="flex h-12 items-center justify-between border-t border-slate-300 bg-white px-6 shadow-sm z-10 select-none">
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Pages
+          </span>
+          <div className="flex items-center gap-1.5">
+            {pages.map((p, idx) => (
+              <button
+                key={p.id || idx}
+                onClick={() => setCurrentPageIndex(idx)}
+                className={`flex h-7 w-8 items-center justify-center rounded text-xs font-medium transition-colors ${
+                  idx === currentPageIndex
+                    ? "bg-blue-600 text-white shadow-sm font-bold"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
+                {p.pageNumber || idx + 1}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={addPage}
+            className="flex items-center gap-1 rounded bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-600 transition-colors border border-slate-200"
+            title="Add a new A4 page"
+          >
+            <span>+</span>
+            <span>Add Page</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-4 text-xs text-slate-600">
+          <span>
+            Page <span className="font-semibold text-slate-900">{currentPageIndex + 1}</span> of{" "}
+            <span className="font-semibold text-slate-900">{totalPages}</span>
+          </span>
+
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setCurrentPageIndex(Math.max(0, currentPageIndex - 1))}
+              disabled={currentPageIndex === 0}
+              className="rounded p-1 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
+              title="Previous Page"
+            >
+              ◀
+            </button>
+            <button
+              onClick={() => setCurrentPageIndex(Math.min(totalPages - 1, currentPageIndex + 1))}
+              disabled={currentPageIndex >= totalPages - 1}
+              className="rounded p-1 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
+              title="Next Page"
+            >
+              ▶
+            </button>
+          </div>
+
+          {totalPages > 1 && (
+            <button
+              onClick={() => {
+                if (confirm(`Are you sure you want to delete Page ${currentPageIndex + 1}?`)) {
+                  removePage(currentPageIndex);
+                }
+              }}
+              className="rounded px-2 py-1 text-red-600 hover:bg-red-50 hover:text-red-700 transition-colors"
+            >
+              Delete Current Page
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -103,7 +103,7 @@ export async function POST(request: NextRequest) {
           admissionId,
           templateId: template.id,
           createdById: session.userId,
-          noteType: template.noteType,
+          noteType: template.noteType || NoteType.DISCHARGE_SUMMARY,
           generatedContent: generatedContent as Prisma.InputJsonValue,
           finalContent: finalContent as Prisma.InputJsonValue,
           templateVersion: template.version,
