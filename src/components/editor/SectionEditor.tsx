@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { FiLoader, FiRotateCw } from "react-icons/fi";
 
 interface SectionEditorProps {
   sectionKey: string;
@@ -45,7 +46,7 @@ export default function SectionEditor({
           <button
             type="button"
             onClick={handleCopy}
-            className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1 rounded hover:bg-gray-100"
+            className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1 rounded hover:bg-gray-100 transition-colors"
           >
             {copied ? "Copied!" : "Copy"}
           </button>
@@ -53,15 +54,17 @@ export default function SectionEditor({
             type="button"
             onClick={onRegenerate}
             disabled={isRegenerating}
-            className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 disabled:opacity-50 transition-colors"
           >
             {isRegenerating ? (
               <>
-                <span className="animate-spin text-[10px]">⏳</span> Regenerating...
+                <FiLoader className="w-3.5 h-3.5 animate-spin" />
+                <span>Regenerating...</span>
               </>
             ) : (
               <>
-                <span>🔄</span> Regenerate Section
+                <FiRotateCw className="w-3.5 h-3.5" />
+                <span>Regenerate Section</span>
               </>
             )}
           </button>

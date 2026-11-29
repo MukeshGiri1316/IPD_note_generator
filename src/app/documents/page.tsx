@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
+import { FiZap, FiDownload } from "react-icons/fi";
 
 interface DocumentListItem {
   id: string;
@@ -79,10 +80,10 @@ export default function DocumentsListPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
       <Navbar />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 overflow-y-auto">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">IPD Clinical Documents</h1>
@@ -95,7 +96,8 @@ export default function DocumentsListPage() {
             href="/documents/create"
             className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-medium transition-colors"
           >
-            <span>✨</span> Generate New Note
+            <FiZap className="w-4 h-4" />
+            <span>Generate New Note</span>
           </Link>
         </div>
 
@@ -200,9 +202,10 @@ export default function DocumentsListPage() {
                         <button
                           onClick={() => handleDownloadPdf(doc.id, doc.admission.ipdNumber)}
                           disabled={downloadingId === doc.id}
-                          className="inline-block px-2.5 py-1 bg-green-50 text-green-700 hover:bg-green-100 rounded text-xs font-medium disabled:opacity-50"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-green-50 text-green-700 hover:bg-green-100 rounded text-xs font-medium disabled:opacity-50 transition-colors"
                         >
-                          {downloadingId === doc.id ? "PDF..." : "📥 PDF"}
+                          <FiDownload className="w-3 h-3" />
+                          <span>{downloadingId === doc.id ? "PDF..." : "PDF"}</span>
                         </button>
                       </td>
                     </tr>

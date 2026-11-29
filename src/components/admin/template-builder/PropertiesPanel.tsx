@@ -4,6 +4,25 @@ import React, { useMemo, useState } from "react";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
 import { SUPPORTED_DATA_FIELDS, TableCell, TemplateComponentData } from "@/types/template-builder";
 import TableEditorModal from "./TableEditorModal";
+import {
+  FiChevronLeft,
+  FiChevronRight,
+  FiEdit3,
+  FiCopy,
+  FiTrash2,
+  FiSave,
+  FiInfo,
+  FiAlertTriangle,
+  FiType,
+  FiGrid,
+  FiImage,
+  FiMinus,
+  FiSquare,
+  FiPenTool,
+  FiLayers,
+  FiArrowLeft,
+  FiCheck,
+} from "react-icons/fi";
 
 function normalizeCell(cell: any): TableCell {
   if (typeof cell === "string") {
@@ -28,11 +47,13 @@ function normalizeCell(cell: any): TableCell {
 export default function PropertiesPanel() {
   const [isTableModalOpen, setIsTableModalOpen] = useState(false);
   const [selectedCellPos, setSelectedCellPos] = useState<{ row: number; col: number } | null>(null);
+  const [isRightCollapsed, setIsRightCollapsed] = useState(false);
 
   const {
     pages,
     currentPageIndex,
     selectedComponentId,
+    selectComponent,
     updateComponent,
     deleteComponent,
     duplicateComponent,
@@ -43,26 +64,80 @@ export default function PropertiesPanel() {
     name,
     category,
     description,
+    placeholders,
+    setIsPlaceholderModalOpen,
+    setIsSaveComponentModalOpen,
   } = useTemplateBuilderStore();
 
   const groupedFields = useMemo(() => {
-    return SUPPORTED_DATA_FIELDS.reduce((acc, field) => {
-      acc[field.category] = acc[field.category] || [];
-      acc[field.category].push(field);
-      return acc;
-    }, {} as Record<string, typeof SUPPORTED_DATA_FIELDS>);
-  }, []);
+    const acc = SUPPORTED_DATA_FIELDS.reduce((res, field) => {
+      res[field.category] = res[field.category] || [];
+      res[field.category].push(field);
+      return res;
+    }, {} as Record<string, { key: string; label: string; category: string }[]>);
+
+    if (placeholders && placeholders.length > 0) {
+      acc["Custom Dynamic Placeholders"] = placeholders.map((p) => ({
+        key: p.key,
+        label: p.label || p.key,
+        category: "Custom Dynamic Placeholders",
+      }));
+    }
+    return acc;
+  }, [placeholders]);
 
   const currentPage = pages[currentPageIndex];
   const selectedComp = currentPage?.components.find((c: TemplateComponentData) => c.id === selectedComponentId);
+  const selectedDataBinding = selectedComp?.dataBinding;
 
-  // If no component is selected, show Template & Page general settings
+  const calcCapacity = useMemo(() => {
+    if (!selectedComp) return 50;
+    const w = selectedComp.dimensions.width;
+    const h = selectedComp.dimensions.height;
+    const fontSize = selectedComp.properties?.fontSize || 10;
+    return Math.max(10, Math.round(((w * h) / 70) * (10 / fontSize)));
+  }, [selectedComp]);
+
+  const isWordLimitTooHigh = useMemo(() => {
+    if (!selectedDataBinding?.maxWords) return false;
+    return selectedDataBinding.maxWords > calcCapacity * 1.3;
+  }, [selectedDataBinding?.maxWords, calcCapacity]);
+
+  if (isRightCollapsed) {
+    return (
+      <aside className="w-12 border-l border-slate-200 bg-white flex flex-col items-center py-4 h-[calc(100vh-64px)] select-none">
+        <button
+          type="button"
+          onClick={() => setIsRightCollapsed(false)}
+          className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-md transition-colors"
+          title="Expand Properties & Components Panel"
+        >
+          <FiChevronLeft className="w-4 h-4" />
+        </button>
+        <div className="mt-8 flex items-center justify-center [writing-mode:vertical-lr] text-xs font-semibold text-slate-400 tracking-wider uppercase rotate-180">
+          Inspector & Layers ({currentPage?.components.length || 0})
+        </div>
+      </aside>
+    );
+  }
+
+  // If no component is selected, show Template & Page general settings + List of Page Components
   if (!selectedComp) {
     return (
-      <aside className="w-80 border-l border-slate-200 bg-white p-4 h-[calc(100vh-64px)] overflow-y-auto select-none">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-4">
-          Template & Page Properties
-        </h2>
+      <aside className="w-80 border-l border-slate-200 bg-white p-4 h-[calc(100vh-64px)] overflow-y-auto select-none space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Template & Page Properties
+          </h2>
+          <button
+            type="button"
+            onClick={() => setIsRightCollapsed(true)}
+            className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            title="Collapse sidebar"
+          >
+            <FiChevronRight className="w-4 h-4" />
+          </button>
+        </div>
 
         <div className="space-y-4">
           <div>
@@ -127,8 +202,99 @@ export default function PropertiesPanel() {
             </div>
           </div>
 
-          <div className="rounded-lg bg-blue-50 p-3 text-xs text-blue-700 border border-blue-200">
-            💡 Select any component on the canvas to inspect and edit its position, typography, styles, and dynamic data bindings.
+          {/* Page Components list with edit and delete */}
+          <div className="pt-4 border-t border-slate-100">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-xs font-bold text-slate-700">
+                Page Components ({currentPage?.components.length || 0})
+              </h3>
+              <span className="text-[10px] text-slate-400">Click to edit</span>
+            </div>
+
+            {(!currentPage?.components || currentPage.components.length === 0) ? (
+              <p className="text-[11px] text-slate-400 italic py-2">
+                No components on this page yet. Drag or insert elements from the left panel.
+              </p>
+            ) : (
+              <div className="space-y-1.5 max-h-[280px] overflow-y-auto pr-1">
+                {currentPage.components.map((comp: TemplateComponentData, idx: number) => {
+                  const typeIcons: Record<string, React.ReactNode> = {
+                    text: <FiType className="w-3.5 h-3.5 text-blue-600" />,
+                    table: <FiGrid className="w-3.5 h-3.5 text-purple-600" />,
+                    image: <FiImage className="w-3.5 h-3.5 text-pink-600" />,
+                    line: <FiMinus className="w-3.5 h-3.5 text-slate-600" />,
+                    shape: <FiSquare className="w-3.5 h-3.5 text-amber-600" />,
+                    rectangle: <FiSquare className="w-3.5 h-3.5 text-amber-600" />,
+                    circle: <FiSquare className="w-3.5 h-3.5 text-emerald-600" />,
+                    signature: <FiPenTool className="w-3.5 h-3.5 text-slate-700" />,
+                    composite: <FiLayers className="w-3.5 h-3.5 text-teal-600" />,
+                  };
+                  const icon = typeIcons[comp.type] || <FiType className="w-3.5 h-3.5 text-slate-500" />;
+
+                  return (
+                    <div
+                      key={comp.id || idx}
+                      className="group flex items-center justify-between p-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 transition-all text-xs"
+                    >
+                      <div
+                        className="flex-1 min-w-0 cursor-pointer pr-2"
+                        onClick={() => selectComponent(comp.id)}
+                        title="Click to edit component"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="flex-shrink-0">{icon}</span>
+                          <span className="font-medium text-slate-700 group-hover:text-blue-700 truncate block">
+                            {comp.name || `${comp.type} #${idx + 1}`}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-1">
+                          <span>{Math.round(comp.position.x)}, {Math.round(comp.position.y)} mm</span>
+                          <span>•</span>
+                          <span>{Math.round(comp.dimensions.width)}×{Math.round(comp.dimensions.height)} mm</span>
+                          {comp.dataBinding?.isDynamic && (
+                            <span className="ml-1 text-[9px] bg-amber-100 text-amber-700 px-1 rounded font-semibold">
+                              Dynamic
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => selectComponent(comp.id)}
+                          className="p-1.5 rounded text-slate-400 hover:text-blue-600 hover:bg-white transition-colors"
+                          title="Edit Properties"
+                        >
+                          <FiEdit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => duplicateComponent(comp.id)}
+                          className="p-1.5 rounded text-slate-400 hover:text-indigo-600 hover:bg-white transition-colors"
+                          title="Duplicate"
+                        >
+                          <FiCopy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteComponent(comp.id)}
+                          className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-white transition-colors"
+                          title="Delete"
+                        >
+                          <FiTrash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-lg bg-blue-50 p-3 text-xs text-blue-700 border border-blue-200 flex items-start gap-2">
+            <FiInfo className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+            <span>Select any component on the canvas or from the list above to inspect and edit its properties.</span>
           </div>
         </div>
       </aside>
@@ -153,6 +319,27 @@ export default function PropertiesPanel() {
 
   return (
     <aside className="w-80 border-l border-slate-200 bg-white p-4 h-[calc(100vh-64px)] overflow-y-auto select-none space-y-5">
+      {/* Top back button and collapse button */}
+      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+        <button
+          type="button"
+          onClick={() => selectComponent(null)}
+          className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-800 font-medium py-1 px-1.5 rounded hover:bg-blue-50 transition-colors"
+          title="Return to Page Components list"
+        >
+          <FiArrowLeft className="w-3.5 h-3.5" />
+          <span>All Page Components</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setIsRightCollapsed(true)}
+          className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+          title="Collapse sidebar"
+        >
+          <FiChevronRight className="w-4 h-4" />
+        </button>
+      </div>
+
       {/* Header & Quick Actions */}
       <div className="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
@@ -166,18 +353,27 @@ export default function PropertiesPanel() {
 
         <div className="flex items-center gap-1">
           <button
+            type="button"
+            onClick={() => setIsSaveComponentModalOpen(true)}
+            className="flex items-center gap-1.5 rounded bg-indigo-50 border border-indigo-200 px-2 py-1 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors"
+            title="Save component to reusable library"
+          >
+            <FiSave className="w-3 h-3" />
+            <span>Save to Library</span>
+          </button>
+          <button
             onClick={() => duplicateComponent(selectedComp.id)}
-            className="rounded p-1 text-slate-500 hover:bg-slate-100"
+            className="rounded p-1 text-slate-500 hover:bg-slate-100 transition-colors"
             title="Duplicate"
           >
-            📋
+            <FiCopy className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => deleteComponent(selectedComp.id)}
-            className="rounded p-1 text-red-500 hover:bg-red-50"
+            className="rounded p-1 text-red-500 hover:bg-red-50 transition-colors"
             title="Delete"
           >
-            🗑️
+            <FiTrash2 className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
@@ -257,6 +453,30 @@ export default function PropertiesPanel() {
             </div>
           </div>
         </div>
+
+        {/* Quick Size Presets */}
+        <div className="flex items-center gap-1.5 mt-2 pt-2 border-t border-slate-100">
+          <span className="text-[10px] font-semibold text-slate-400">Width:</span>
+          {[
+            { label: "Full (190mm)", w: 190 },
+            { label: "1/2 (92mm)", w: 92 },
+            { label: "1/3 (60mm)", w: 60 },
+            { label: "1/4 (45mm)", w: 45 },
+          ].map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() =>
+                updateComponent(selectedComp.id, {
+                  dimensions: { ...dimensions, width: preset.w },
+                })
+              }
+              className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 hover:bg-blue-100 hover:text-blue-700 transition-colors"
+            >
+              {preset.label.split(" ")[0]}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* 2. Layer & Order Controls */}
@@ -267,15 +487,15 @@ export default function PropertiesPanel() {
         <div className="grid grid-cols-2 gap-2">
           <button
             onClick={() => bringForward(selectedComp.id)}
-            className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
           >
-            Bring Forward ▲
+            Bring Forward
           </button>
           <button
             onClick={() => sendBackward(selectedComp.id)}
-            className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
           >
-            Send Backward ▼
+            Send Backward
           </button>
         </div>
       </div>
@@ -321,6 +541,18 @@ export default function PropertiesPanel() {
                   </optgroup>
                 ))}
               </select>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[10px] text-slate-500">
+                  Defined placeholders: {placeholders.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsPlaceholderModalOpen(true)}
+                  className="text-[10px] font-bold text-blue-600 hover:text-blue-800 hover:underline"
+                >
+                  + Manage Dynamic Fields
+                </button>
+              </div>
             </div>
 
             <div>
@@ -349,8 +581,188 @@ export default function PropertiesPanel() {
                 className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
               />
             </div>
+
+            {/* AI Word Limit with Warning & Restriction */}
+            <div className="pt-2 border-t border-blue-200/60">
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-semibold text-slate-700">
+                  Max Words (AI Dynamic Limit)
+                </label>
+                <span className="text-[10px] text-slate-500 font-mono">
+                  Capacity: ~{calcCapacity}w
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={dataBinding.maxWords || ""}
+                  onChange={(e) => {
+                    const rawVal = parseInt(e.target.value);
+                    if (isNaN(rawVal)) {
+                      handleBindingChange("maxWords", undefined);
+                      return;
+                    }
+                    // Restrict limit to maximum 1000 words
+                    const clamped = Math.min(1000, Math.max(1, rawVal));
+                    handleBindingChange("maxWords", clamped);
+                  }}
+                  placeholder={`Recommended: ~${calcCapacity}`}
+                  className="w-full rounded border border-blue-300 bg-white px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
+                />
+                <span className="text-slate-400 text-[10px] shrink-0">words</span>
+              </div>
+
+              {/* Warning Sign if Word Limit Exceeds Capacity */}
+              {isWordLimitTooHigh && (
+                <div className="mt-2 rounded bg-amber-50 border border-amber-300 p-2 text-[10.5px] text-amber-900 flex items-start gap-2 animate-in fade-in duration-150">
+                  <FiAlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="font-semibold block">Word limit is high!</strong>
+                    <span>
+                      {dataBinding.maxWords} words may overflow this {Math.round(dimensions.width)}×{Math.round(dimensions.height)} mm element on print! Recommended capacity: ~{calcCapacity} words.
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Restriction notice if max reached */}
+              {dataBinding.maxWords && dataBinding.maxWords >= 1000 && (
+                <div className="mt-1 text-[10px] text-red-600 font-medium flex items-center gap-1">
+                  <FiAlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                  <span>Hard restriction: Maximum 1,000 words allowed to protect A4 layout.</span>
+                </div>
+              )}
+            </div>
           </div>
         )}
+      </div>
+
+      {/* Universal Border Controls (For All Elements) */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={
+                properties.showBorder !== false &&
+                properties.borderStyle !== "none" &&
+                (properties.borderWidth ?? (type === "rectangle" || type === "table" ? 1 : 0)) > 0
+              }
+              onChange={(e) => {
+                const show = e.target.checked;
+                if (show) {
+                  updateComponent(selectedComp.id, {
+                    properties: {
+                      ...properties,
+                      showBorder: true,
+                      borderStyle:
+                        properties.borderStyle && properties.borderStyle !== "none"
+                          ? properties.borderStyle
+                          : "solid",
+                      borderWidth:
+                        properties.borderWidth && properties.borderWidth > 0
+                          ? properties.borderWidth
+                          : 0.5,
+                      borderColor: properties.borderColor || "#cbd5e1",
+                    },
+                  });
+                } else {
+                  updateComponent(selectedComp.id, {
+                    properties: {
+                      ...properties,
+                      showBorder: false,
+                      borderStyle: "none",
+                      borderWidth: 0,
+                    },
+                  });
+                }
+              }}
+              className="rounded text-blue-600 focus:ring-blue-500 h-4 w-4"
+            />
+            <span className="text-xs font-bold text-slate-800">Show Border</span>
+          </label>
+
+          <span className="text-[10px] font-semibold text-slate-500 uppercase">
+            {properties.showBorder !== false &&
+            properties.borderStyle !== "none" &&
+            (properties.borderWidth ?? (type === "rectangle" || type === "table" ? 1 : 0)) > 0
+              ? "Visible"
+              : "No Border"}
+          </span>
+        </div>
+
+        {properties.showBorder !== false &&
+          properties.borderStyle !== "none" &&
+          (properties.borderWidth ?? (type === "rectangle" || type === "table" ? 1 : 0)) > 0 && (
+            <div className="space-y-2 pt-1 border-t border-slate-200/60">
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <label className="text-[10px] text-slate-500 block mb-0.5">Style</label>
+                  <select
+                    value={properties.borderStyle || "solid"}
+                    onChange={(e) => handlePropChange("borderStyle", e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  >
+                    <option value="solid">Solid ──</option>
+                    <option value="dashed">Dashed ╌╌</option>
+                    <option value="dotted">Dotted ····</option>
+                    <option value="double">Double ══</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] text-slate-500 block mb-0.5">Thickness (mm)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.1"
+                    max="10"
+                    value={properties.borderWidth ?? 0.5}
+                    onChange={(e) =>
+                      handlePropChange("borderWidth", parseFloat(e.target.value) || 0.5)
+                    }
+                    className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <label className="text-[10px] text-slate-500 block mb-0.5">Border Color</label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={properties.borderColor || "#cbd5e1"}
+                      onChange={(e) => handlePropChange("borderColor", e.target.value)}
+                      className="h-6 w-6 rounded border border-slate-300 cursor-pointer"
+                    />
+                    <input
+                      type="text"
+                      value={properties.borderColor || "#cbd5e1"}
+                      onChange={(e) => handlePropChange("borderColor", e.target.value)}
+                      className="w-full rounded border border-slate-300 px-1 py-0.5 text-[11px]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[10px] text-slate-500 block mb-0.5">Radius (mm)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="50"
+                    value={properties.borderRadius ?? 0}
+                    onChange={(e) =>
+                      handlePropChange("borderRadius", parseFloat(e.target.value) || 0)
+                    }
+                    className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
       </div>
 
       {/* 4. Type-Specific Style Inspector */}
@@ -373,6 +785,51 @@ export default function PropertiesPanel() {
                 />
               </div>
             )}
+
+            {/* Token Inserter into static text */}
+            {!dataBinding.isDynamic && (
+              <div>
+                <label className="text-[10px] font-semibold text-slate-600 block mb-1">
+                  Embed Dynamic Token in Text
+                </label>
+                <select
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    const cur = properties.content || "";
+                    handlePropChange("content", cur ? `${cur} {{ ${e.target.value} }}` : `{{ ${e.target.value} }}`);
+                    e.target.value = "";
+                  }}
+                  className="w-full rounded border border-blue-200 bg-white px-2 py-1 text-[11px]"
+                >
+                  <option value="">-- Choose Token to Embed --</option>
+                  {Object.entries(groupedFields).map(([cat, fields]) => (
+                    <optgroup key={cat} label={cat}>
+                      {fields.map((f) => (
+                        <option key={f.key} value={f.key}>
+                          {f.label} ({f.key})
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="text-slate-500 block mb-1">Font Family</label>
+              <select
+                value={properties.fontFamily || "Inter, sans-serif"}
+                onChange={(e) => handlePropChange("fontFamily", e.target.value)}
+                className="w-full rounded border border-slate-300 px-2 py-1 bg-white focus:outline-none"
+              >
+                <option value="Inter, sans-serif">Inter (Modern Clean Sans)</option>
+                <option value="Arial, sans-serif">Arial (Standard Sans)</option>
+                <option value="'Times New Roman', serif">Times New Roman (Formal Serif)</option>
+                <option value="'Courier New', monospace">Courier New (Monospace)</option>
+                <option value="Georgia, serif">Georgia (Editorial Serif)</option>
+                <option value="'Kalam', cursive, sans-serif">Kalam (Real Handwriting / Pen)</option>
+              </select>
+            </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -428,6 +885,166 @@ export default function PropertiesPanel() {
                 </select>
               </div>
             </div>
+
+            <div className="pt-1">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={!!properties.hasDottedLine}
+                  onChange={(e) => handlePropChange("hasDottedLine", e.target.checked)}
+                  className="rounded text-blue-600 h-4 w-4"
+                />
+                <span className="text-xs text-slate-700 font-medium">
+                  Dotted Underline Fill (e.g. Pt. Name: ............)
+                </span>
+              </label>
+            </div>
+          </div>
+        )}
+
+        {/* CHECKBOX SPECIFIC */}
+        {type === "checkbox" && (
+          <div className="space-y-3 text-xs">
+            <div>
+              <label className="text-slate-500 block mb-1">Option Label</label>
+              <input
+                type="text"
+                value={properties.label || ""}
+                onChange={(e) => handlePropChange("label", e.target.value)}
+                placeholder="e.g. Pallor, Obese, Drug Allergy"
+                className="w-full rounded border border-slate-300 p-2 focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-slate-500 block mb-1">Box Style</label>
+                <select
+                  value={properties.boxStyle || "square"}
+                  onChange={(e) => handlePropChange("boxStyle", e.target.value)}
+                  className="w-full rounded border border-slate-300 px-2 py-1 bg-white focus:outline-none"
+                >
+                  <option value="square">Square [ ]</option>
+                  <option value="circle">Circle ( )</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-slate-500 block mb-1">State</label>
+                <label className="flex items-center gap-2 mt-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={!!properties.checked}
+                    onChange={(e) => handlePropChange("checked", e.target.checked)}
+                    className="rounded text-blue-600 h-4 w-4"
+                  />
+                  <span className="text-xs text-slate-700 font-medium">Checked</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-slate-500 block mb-1">Font Size (px)</label>
+                <input
+                  type="number"
+                  value={properties.fontSize || 12}
+                  onChange={(e) => handlePropChange("fontSize", parseInt(e.target.value) || 12)}
+                  className="w-full rounded border border-slate-300 px-2 py-1 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-slate-500 block mb-1">Color</label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="color"
+                    value={properties.color || "#0f172a"}
+                    onChange={(e) => handlePropChange("color", e.target.value)}
+                    className="h-7 w-7 rounded border border-slate-300 cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={properties.color || "#0f172a"}
+                    onChange={(e) => handlePropChange("color", e.target.value)}
+                    className="w-full rounded border border-slate-300 px-1.5 py-1 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* RULED LINES SPECIFIC */}
+        {type === "ruled-lines" && (
+          <div className="space-y-3 text-xs">
+            <div>
+              <label className="text-slate-500 block mb-1">Section Title</label>
+              <input
+                type="text"
+                value={properties.title || ""}
+                onChange={(e) => handlePropChange("title", e.target.value)}
+                placeholder="e.g. CHIEF COMPLAINTS: or HOPI:"
+                className="w-full rounded border border-slate-300 p-2 font-semibold focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-slate-500 block mb-1">Line Count</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={40}
+                  value={properties.lineCount || 4}
+                  onChange={(e) => handlePropChange("lineCount", Math.max(1, parseInt(e.target.value) || 1))}
+                  className="w-full rounded border border-slate-300 px-2 py-1"
+                />
+              </div>
+              <div>
+                <label className="text-slate-500 block mb-1">Spacing (mm)</label>
+                <input
+                  type="number"
+                  min={3}
+                  max={30}
+                  value={properties.lineSpacing || 6}
+                  onChange={(e) => handlePropChange("lineSpacing", Math.max(3, parseInt(e.target.value) || 6))}
+                  className="w-full rounded border border-slate-300 px-2 py-1"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="text-slate-500 block mb-1">Line Style</label>
+                <select
+                  value={properties.lineStyle || "dotted"}
+                  onChange={(e) => handlePropChange("lineStyle", e.target.value)}
+                  className="w-full rounded border border-slate-300 px-1.5 py-1 bg-white"
+                >
+                  <option value="dotted">Dotted</option>
+                  <option value="dashed">Dashed</option>
+                  <option value="solid">Solid</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-slate-500 block mb-1">Color</label>
+                <input
+                  type="color"
+                  value={properties.lineColor || "#64748b"}
+                  onChange={(e) => handlePropChange("lineColor", e.target.value)}
+                  className="h-7 w-full rounded border border-slate-300 cursor-pointer"
+                />
+              </div>
+              <div>
+                <label className="text-slate-500 block mb-1">Thickness</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={properties.lineWidth || 1}
+                  onChange={(e) => handlePropChange("lineWidth", parseFloat(e.target.value) || 1)}
+                  className="w-full rounded border border-slate-300 px-1.5 py-1"
+                />
+              </div>
+            </div>
           </div>
         )}
 
@@ -454,9 +1071,10 @@ export default function PropertiesPanel() {
                     });
                   })
                 }
-                className="w-full rounded-md bg-blue-50 border border-blue-200 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+                className="w-full flex items-center justify-center gap-1.5 rounded-md bg-blue-50 border border-blue-200 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
               >
-                🖼️ Choose from Asset Library
+                <FiImage className="w-3.5 h-3.5" />
+                <span>Choose from Asset Library</span>
               </button>
             </div>
 
@@ -533,6 +1151,19 @@ export default function PropertiesPanel() {
                 />
               </div>
             </div>
+            <div>
+              <label className="text-slate-500 block mb-1">Border Style</label>
+              <select
+                value={properties.borderStyle || "solid"}
+                onChange={(e) => handlePropChange("borderStyle", e.target.value)}
+                className="w-full rounded border border-slate-300 px-2 py-1 bg-white"
+              >
+                <option value="solid">Solid</option>
+                <option value="dashed">Dashed</option>
+                <option value="dotted">Dotted</option>
+                <option value="none">None</option>
+              </select>
+            </div>
           </div>
         )}
 
@@ -567,6 +1198,7 @@ export default function PropertiesPanel() {
                 >
                   <option value="solid">Solid</option>
                   <option value="dashed">Dashed</option>
+                  <option value="dotted">Dotted</option>
                 </select>
               </div>
             </div>
@@ -640,7 +1272,7 @@ export default function PropertiesPanel() {
                 onClick={() => setIsTableModalOpen(true)}
                 className="w-full flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition-colors"
               >
-                <span>📐</span>
+                <FiGrid className="w-4 h-4" />
                 <span>Open Full Table Editor & Grid</span>
               </button>
 
@@ -940,9 +1572,10 @@ export default function PropertiesPanel() {
                               });
                             })
                           }
-                          className="w-full rounded bg-blue-50 border border-blue-200 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                          className="w-full flex items-center justify-center gap-1.5 rounded bg-blue-50 border border-blue-200 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
                         >
-                          🖼️ Pick Image from Library
+                          <FiImage className="w-3.5 h-3.5" />
+                          <span>Pick Image from Library</span>
                         </button>
 
                         {activeCell.imageUrl && (

@@ -11,7 +11,9 @@ export type ComponentType =
   | "rectangle"
   | "circle"
   | "table"
-  | "signature";
+  | "signature"
+  | "checkbox"
+  | "ruled-lines";
 
 export interface ComponentPosition {
   x: number; // in mm
@@ -29,6 +31,7 @@ export interface DataBindingConfig {
   fallback: string;
   condition?: string; // e.g. "hasValue", "empty"
   repeatingField?: string; // for dynamic table rows (e.g. "medications", "investigations")
+  maxWords?: number; // Word limit for AI generated or dynamic content
 }
 
 export interface TextProperties {
@@ -43,6 +46,28 @@ export interface TextProperties {
   lineHeight?: number;
   letterSpacing?: number;
   isHandwritten?: boolean; // Kalam font style
+  hasDottedLine?: boolean; // Dotted fill line (e.g. Pt Name: ..........)
+  dottedLineSpacing?: number;
+}
+
+export interface RuledLinesProperties {
+  title?: string;
+  lineCount?: number;
+  lineSpacing?: number; // in mm (e.g. 7mm standard hospital ruled lines)
+  lineStyle?: "solid" | "dashed" | "dotted";
+  lineColor?: string;
+  lineWidth?: number; // in mm
+  titleFontSize?: number;
+  content?: string; // handwritten or AI generated content rendered on lines
+}
+
+export interface CheckboxProperties {
+  label?: string;
+  checked?: boolean;
+  boxStyle?: "square" | "circle"; // square for checkbox, circle for radio
+  fontSize?: number;
+  color?: string;
+  boxSize?: number; // in mm
 }
 
 export interface ImageProperties {
@@ -71,6 +96,18 @@ export interface TableCell {
   fontSize?: number;
   color?: string;
   backgroundColor?: string;
+  // Merging controls
+  colSpan?: number; // Spans across multiple columns
+  rowSpan?: number; // Spans across multiple rows
+  isMerged?: boolean; // True if cell is consumed by another cell's span
+  // Custom flexible borders per cell
+  borderTop?: string; // e.g. "none", "solid", "0.5mm solid #000"
+  borderBottom?: string;
+  borderLeft?: string;
+  borderRight?: string;
+  borderColor?: string;
+  borderWidth?: number; // in mm
+  borderStyle?: "solid" | "dashed" | "dotted" | "double" | "none";
 }
 
 export interface TableProperties {
@@ -89,6 +126,7 @@ export interface TableProperties {
   repeatingField?: string;
   cellBorderHorizontal?: boolean;
   cellBorderVertical?: boolean;
+  stripedRows?: boolean;
 }
 
 export interface SignatureProperties {
@@ -103,7 +141,9 @@ export type ComponentProperties = TextProperties &
   ImageProperties &
   ShapeProperties &
   TableProperties &
-  SignatureProperties & {
+  SignatureProperties &
+  RuledLinesProperties &
+  CheckboxProperties & {
     content?: string;
     label?: string;
     strokeColor?: string;
@@ -112,6 +152,27 @@ export type ComponentProperties = TextProperties &
     columns?: any[];
     [key: string]: any;
   };
+
+export interface TemplatePlaceholder {
+  key: string; // e.g. "patient.name", "admission.ipdNumber", "vitals.painScore", "clinical.chiefComplaints"
+  label: string;
+  fallback?: string;
+  category?: string; // "Patient", "Admission", "Vitals", "Clinical", "Custom"
+  type?: "text" | "number" | "date" | "choice" | "list";
+  options?: string[]; // for choice types
+  description?: string;
+}
+
+export interface SavedComponentData {
+  id: string;
+  name: string;
+  category: string; // "headers", "patient_info", "vitals", "checklists", "lined_sections", "tables", "custom"
+  description?: string | null;
+  component: Partial<BuilderComponent> | Partial<BuilderComponent>[];
+  isGlobal?: boolean;
+  createdById?: string | null;
+  createdAt?: string;
+}
 
 export interface BuilderComponent {
   id: string;
@@ -159,6 +220,7 @@ export interface BuilderTemplate {
   componentKey?: string | null;
   version: number;
   isActive: boolean;
+  placeholders?: TemplatePlaceholder[] | Record<string, any> | null;
   createdById?: string | null;
   createdAt: string;
   updatedAt: string;

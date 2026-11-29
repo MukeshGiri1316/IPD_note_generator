@@ -242,12 +242,21 @@ function CanvasTableItem({
         return (
           <Group key={`tr-${rowIdx}`} y={rowY}>
             {cells.slice(0, colCount).map((rawCell: any, colIdx: number) => {
-              const cellX = colIdx * colWidth;
+              if (rawCell && rawCell.isMerged) return null; // Skip merged cell
+
               const isObj = rawCell && typeof rawCell === "object";
+              const colSpan = isObj && rawCell.colSpan && rawCell.colSpan > 1 ? rawCell.colSpan : 1;
+              const rowSpan = isObj && rawCell.rowSpan && rawCell.rowSpan > 1 ? rawCell.rowSpan : 1;
+              const cellW = colWidth * colSpan;
+              const cellH = rowHeight * rowSpan;
+
+              const cellX = colIdx * colWidth;
               const cellType = isObj && rawCell.type === "image" ? "image" : "text";
               const cellBg = isObj && rawCell.backgroundColor ? rawCell.backgroundColor : null;
               const cellContent = isObj ? String(rawCell.content || "") : String(rawCell || "");
               const cellAlign = isObj && rawCell.align ? rawCell.align : "left";
+
+              const showVertDivider = p.cellBorderVertical !== false && (colIdx + colSpan - 1) < colCount - 1 && rawCell?.borderRight !== "none";
 
               return (
                 <Group key={`td-${rowIdx}-${colIdx}`} x={cellX}>
@@ -256,8 +265,8 @@ function CanvasTableItem({
                     <Rect
                       x={0}
                       y={0}
-                      width={colWidth}
-                      height={rowHeight}
+                      width={cellW}
+                      height={cellH}
                       fill={cellBg}
                     />
                   )}
@@ -267,8 +276,8 @@ function CanvasTableItem({
                     <KonvaText
                       text="🖼️ [Image]"
                       x={4}
-                      y={Math.max(2, (rowHeight - 12) / 2)}
-                      width={colWidth - 8}
+                      y={Math.max(2, (cellH - 12) / 2)}
+                      width={cellW - 8}
                       fontSize={10}
                       fill="#3b82f6"
                       align={cellAlign}
@@ -278,8 +287,8 @@ function CanvasTableItem({
                     <KonvaText
                       text={cellContent || " "}
                       x={4}
-                      y={Math.max(2, (rowHeight - 12) / 2)}
-                      width={colWidth - 8}
+                      y={Math.max(2, (cellH - 12) / 2)}
+                      width={cellW - 8}
                       fontSize={10}
                       fontStyle={isObj && rawCell.fontWeight === "bold" ? "bold" : "normal"}
                       fill={isObj && rawCell.color ? rawCell.color : "#1e293b"}
@@ -290,10 +299,10 @@ function CanvasTableItem({
                   )}
 
                   {/* Vertical Column Divider */}
-                  {colIdx < colCount - 1 && (
+                  {showVertDivider && (
                     <KonvaLine
-                      points={[colWidth, 0, colWidth, rowHeight]}
-                      stroke={borderColor}
+                      points={[cellW, 0, cellW, cellH]}
+                      stroke={rawCell?.borderColor || borderColor}
                       strokeWidth={borderWidth}
                       dash={dash}
                     />
@@ -303,7 +312,7 @@ function CanvasTableItem({
             })}
 
             {/* Horizontal Row Divider */}
-            {rowIdx < rowCount - 1 && (
+            {p.cellBorderHorizontal !== false && rowIdx < rowCount - 1 && (
               <KonvaLine
                 points={[0, rowHeight, width, rowHeight]}
                 stroke={borderColor}
@@ -371,6 +380,10 @@ function CanvasComponentItem({
   }
 
   if (component.type === "line") {
+    const strokeStyle = component.properties?.strokeStyle || "solid";
+    const lineDash = strokeStyle === "dashed" ? [5, 5] : strokeStyle === "dotted" ? [2, 3] : undefined;
+    const strokeWidth = component.properties?.strokeWidth || 1;
+    const hitPadding = 14; // Generous 28px grab and drag zone
     return (
       <Group
         id={component.id}
@@ -381,18 +394,45 @@ function CanvasComponentItem({
         onTap={onSelect}
         onDragEnd={handleDragEnd}
       >
+        {/* Generous invisible hit box allowing smooth clicking and dragging */}
+        <Rect
+          x={0}
+          y={-hitPadding}
+          width={Math.max(width, 20)}
+          height={hitPadding * 2 + strokeWidth}
+          fill="transparent"
+        />
         <KonvaLine
           ref={shapeRef}
           points={[0, 0, width, 0]}
           stroke={component.properties?.strokeColor || "#94a3b8"}
-          strokeWidth={component.properties?.strokeWidth || 1}
-          dash={component.properties?.strokeStyle === "dashed" ? [5, 5] : undefined}
+          strokeWidth={strokeWidth}
+          hitStrokeWidth={Math.max(28, strokeWidth + 24)}
+          dash={lineDash}
         />
+        {/* Subtle highlight dashed boundary when selected so user clearly sees the line selection area */}
+        {isSelected && (
+          <Rect
+            x={-2}
+            y={-hitPadding}
+            width={Math.max(width, 20) + 4}
+            height={hitPadding * 2 + strokeWidth}
+            stroke="#3b82f6"
+            strokeWidth={1}
+            dash={[4, 4]}
+            fill="rgba(59, 130, 246, 0.06)"
+            listening={false}
+          />
+        )}
       </Group>
     );
   }
 
   if (component.type === "rectangle") {
+    const showBorder = component.properties?.showBorder !== false && component.properties?.borderStyle !== "none";
+    const borderStyle = component.properties?.borderStyle || "solid";
+    const rectDash = borderStyle === "dashed" ? [5, 5] : borderStyle === "dotted" ? [2, 3] : undefined;
+    const hasBorder = showBorder && (component.properties?.borderWidth ?? 1) > 0;
     return (
       <Group
         id={component.id}
@@ -408,9 +448,10 @@ function CanvasComponentItem({
           width={width}
           height={height}
           fill={component.properties?.backgroundColor || "transparent"}
-          stroke={component.properties?.borderColor || "#cbd5e1"}
-          strokeWidth={component.properties?.borderWidth ?? 1}
+          stroke={hasBorder ? (component.properties?.borderColor || "#cbd5e1") : undefined}
+          strokeWidth={hasBorder ? (component.properties?.borderWidth ?? 1) : 0}
           cornerRadius={component.properties?.borderRadius ?? 0}
+          dash={rectDash}
         />
       </Group>
     );
@@ -418,6 +459,10 @@ function CanvasComponentItem({
 
   if (component.type === "circle") {
     const radius = Math.min(width, height) / 2;
+    const showBorder = component.properties?.showBorder !== false && component.properties?.borderStyle !== "none";
+    const hasBorder = showBorder && (component.properties?.borderWidth ?? 1) > 0;
+    const borderStyle = component.properties?.borderStyle || "solid";
+    const dash = borderStyle === "dashed" ? [5, 5] : borderStyle === "dotted" ? [2, 3] : undefined;
     return (
       <Group
         id={component.id}
@@ -434,8 +479,9 @@ function CanvasComponentItem({
           height={radius * 2}
           cornerRadius={radius}
           fill={component.properties?.backgroundColor || "#f1f5f9"}
-          stroke={component.properties?.borderColor || "#94a3b8"}
-          strokeWidth={component.properties?.borderWidth ?? 1}
+          stroke={hasBorder ? (component.properties?.borderColor || "#94a3b8") : undefined}
+          strokeWidth={hasBorder ? (component.properties?.borderWidth ?? 1) : 0}
+          dash={dash}
         />
       </Group>
     );
@@ -449,6 +495,123 @@ function CanvasComponentItem({
         onSelect={onSelect}
         onChange={onChange}
       />
+    );
+  }
+
+  if (component.type === "checkbox") {
+    const isChecked = component.properties?.checked === true;
+    const isCircle = component.properties?.boxStyle === "circle";
+    const boxSizePx = Math.min(18, Math.max(12, height * 0.7));
+    const label = component.properties?.label || "Checkbox";
+    const color = component.properties?.color || "#0f172a";
+    const fontSize = component.properties?.fontSize || 12;
+
+    return (
+      <Group
+        id={component.id}
+        x={x}
+        y={y}
+        draggable
+        onClick={onSelect}
+        onTap={onSelect}
+        onDragEnd={handleDragEnd}
+      >
+        <Rect
+          ref={shapeRef}
+          x={0}
+          y={(height - boxSizePx) / 2}
+          width={boxSizePx}
+          height={boxSizePx}
+          cornerRadius={isCircle ? boxSizePx / 2 : 2}
+          stroke={color}
+          strokeWidth={1.2}
+          fill={isChecked ? "#e2e8f0" : "transparent"}
+        />
+        {isChecked && (
+          <KonvaText
+            x={isCircle ? 3 : 2}
+            y={(height - boxSizePx) / 2 + 1}
+            text={isCircle ? "●" : "✓"}
+            fontSize={boxSizePx * 0.75}
+            fontStyle="bold"
+            fill={color}
+          />
+        )}
+        <KonvaText
+          x={boxSizePx + 6}
+          y={(height - fontSize * 1.2) / 2}
+          text={label}
+          width={width - boxSizePx - 6}
+          fontSize={fontSize}
+          fill={color}
+          fontFamily={component.properties?.fontFamily || "Inter, sans-serif"}
+          ellipsis
+        />
+      </Group>
+    );
+  }
+
+  if (component.type === "ruled-lines") {
+    const title = component.properties?.title || "";
+    const lineCount = component.properties?.lineCount || 4;
+    const lineSpacingPx = (component.properties?.lineSpacing || 6) * MM_TO_PX;
+    const lineColor = component.properties?.lineColor || "#64748b";
+    const lineStyle = component.properties?.lineStyle || "dotted";
+    const titleFontSize = component.properties?.titleFontSize || 12;
+    const dash = lineStyle === "dashed" ? [5, 5] : lineStyle === "dotted" ? [2, 3] : undefined;
+    const titleHeightPx = title ? titleFontSize * 1.5 : 0;
+
+    return (
+      <Group
+        id={component.id}
+        x={x}
+        y={y}
+        draggable
+        onClick={onSelect}
+        onTap={onSelect}
+        onDragEnd={handleDragEnd}
+      >
+        <Rect
+          ref={shapeRef}
+          width={width}
+          height={height}
+          fill="transparent"
+        />
+        {title && (
+          <KonvaText
+            text={title}
+            fontSize={titleFontSize}
+            fontStyle="bold"
+            fill="#0f172a"
+            fontFamily="Inter, sans-serif"
+          />
+        )}
+        {Array.from({ length: lineCount }).map((_, i) => {
+          const lineY = titleHeightPx + (i + 1) * lineSpacingPx;
+          if (lineY > height) return null;
+          return (
+            <KonvaLine
+              key={`rl-${i}`}
+              points={[0, lineY, width, lineY]}
+              stroke={lineColor}
+              strokeWidth={0.8}
+              dash={dash}
+            />
+          );
+        })}
+        {component.properties?.content && (
+          <KonvaText
+            x={2}
+            y={titleHeightPx + 2}
+            text={component.properties.content}
+            width={width - 4}
+            fontSize={12}
+            fontFamily="'Kalam', cursive, sans-serif"
+            fill="#083d8d"
+            lineHeight={lineSpacingPx / 12}
+          />
+        )}
+      </Group>
     );
   }
 
@@ -478,6 +641,31 @@ function CanvasComponentItem({
         align={component.properties?.align || "left"}
         lineHeight={1.3}
       />
+      {component.properties?.hasDottedLine && (
+        <KonvaLine
+          points={[0, height - 2, width, height - 2]}
+          stroke={component.properties?.color || "#94a3b8"}
+          strokeWidth={0.8}
+          dash={[2, 3]}
+        />
+      )}
+      {component.properties?.showBorder && (
+        <Rect
+          width={width}
+          height={height}
+          stroke={component.properties?.borderColor || "#cbd5e1"}
+          strokeWidth={component.properties?.borderWidth ?? 1}
+          cornerRadius={component.properties?.borderRadius ?? 0}
+          dash={
+            component.properties?.borderStyle === "dashed"
+              ? [5, 5]
+              : component.properties?.borderStyle === "dotted"
+              ? [2, 3]
+              : undefined
+          }
+          listening={false}
+        />
+      )}
       {component.dataBinding?.isDynamic && (
         <Rect
           width={width}
@@ -520,6 +708,7 @@ export default function KonvaStage() {
 
   const canvasWidthPx = currentPage.width * MM_TO_PX;
   const canvasHeightPx = currentPage.height * MM_TO_PX;
+  const selectedComp = currentPage.components.find((c: TemplateComponentData) => c.id === selectedComponentId);
 
   // Sync Transformer with selected node
   useEffect(() => {
@@ -688,8 +877,12 @@ export default function KonvaStage() {
             <Transformer
               ref={trRef}
               boundBoxFunc={(oldBox, newBox) => {
+                const isLine = selectedComp?.type === "line";
                 // Minimum size constraint
-                if (newBox.width < 15 || newBox.height < 10) {
+                if (newBox.width < 15) {
+                  return oldBox;
+                }
+                if (!isLine && newBox.height < 10) {
                   return oldBox;
                 }
                 return newBox;
@@ -700,6 +893,11 @@ export default function KonvaStage() {
               borderDash={[4, 4]}
               anchorFill="#3b82f6"
               anchorSize={8}
+              enabledAnchors={
+                selectedComp?.type === "line"
+                  ? ["middle-left", "middle-right"]
+                  : ["top-left", "top-right", "bottom-left", "bottom-right", "middle-left", "middle-right", "top-center", "bottom-center"]
+              }
             />
           </Layer>
         </Stage>

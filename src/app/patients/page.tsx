@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
+import { FiUserPlus, FiSearch } from "react-icons/fi";
 
 interface PatientItem {
   id: string;
@@ -55,10 +56,10 @@ export default function PatientsListPage() {
   }, [fetchPatients]);
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
       <Navbar />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 overflow-y-auto">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Patients & Admissions</h1>
@@ -71,7 +72,8 @@ export default function PatientsListPage() {
             href="/patients/new"
             className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-medium transition-colors"
           >
-            <span>➕</span> Add New Patient
+            <FiUserPlus className="w-4 h-4" />
+            <span>Add New Patient</span>
           </Link>
         </div>
 
@@ -79,7 +81,7 @@ export default function PatientsListPage() {
         <div className="bg-white p-4 rounded-lg border border-gray-200 mb-6 shadow-xs">
           <div className="relative">
             <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-              🔍
+              <FiSearch className="w-4 h-4" />
             </span>
             <input
               type="text"

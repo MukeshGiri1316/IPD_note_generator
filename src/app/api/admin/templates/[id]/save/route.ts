@@ -6,16 +6,18 @@ import { TemplateComponentSchema } from "@/lib/validation/template-builder";
 
 const FullDraftSaveSchema = z.object({
   name: z.string().min(1).optional(),
-  description: z.string().optional(),
-  category: z.string().optional(),
+  description: z.string().nullable().optional(),
+  category: z.string().nullable().optional(),
+  placeholders: z.any().optional(),
   pages: z.array(
     z.object({
-      id: z.string().optional(),
+      id: z.string().nullable().optional(),
+      templateId: z.string().nullable().optional(),
       pageNumber: z.number().int().positive(),
       width: z.number().positive().default(210),
       height: z.number().positive().default(297),
-      background: z.string().optional().default("#ffffff"),
-      metadata: z.record(z.string(), z.any()).optional(),
+      background: z.string().nullable().optional().default("#ffffff"),
+      metadata: z.any().nullable().optional(),
       components: z.array(TemplateComponentSchema).default([]),
     })
   ),
@@ -49,6 +51,9 @@ export async function POST(
           ...(validated.name && { name: validated.name }),
           ...(validated.description !== undefined && { description: validated.description }),
           ...(validated.category && { category: validated.category }),
+          ...(validated.placeholders !== undefined && {
+            placeholders: validated.placeholders ? JSON.parse(JSON.stringify(validated.placeholders)) : null,
+          }),
           updatedAt: new Date(),
         },
       });
@@ -117,7 +122,11 @@ export async function POST(
     return NextResponse.json({ success: true, template: updated });
   } catch (error: any) {
     console.error("POST /api/admin/templates/[id]/save error:", error);
-    const status = error.name === "ZodError" ? 400 : error.statusCode || 500;
-    return NextResponse.json({ error: error.message || "Failed to save template draft" }, { status });
+    const isZod = error instanceof z.ZodError;
+    const status = isZod ? 400 : error.statusCode || 500;
+    const message = isZod
+      ? error.issues.map((i: any) => `${i.path.join(".")}: ${i.message}`).join(", ")
+      : error.message || "Failed to save template draft";
+    return NextResponse.json({ error: message }, { status });
   }
 }

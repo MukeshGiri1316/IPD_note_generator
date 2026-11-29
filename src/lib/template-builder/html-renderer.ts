@@ -34,6 +34,13 @@ function escapeHtml(str: string): string {
     .replace(/'/g, "&#039;");
 }
 
+function applyWordLimit(text: string, maxWords?: number | null): string {
+  if (!maxWords || maxWords <= 0) return text;
+  const words = String(text || "").trim().split(/\s+/);
+  if (words.length <= maxWords) return text;
+  return words.slice(0, maxWords).join(" ") + " …";
+}
+
 /**
  * Renders a single builder component into an absolutely positioned HTML element.
  */
@@ -55,6 +62,22 @@ function renderComponentHtml(
   const { width, height } = comp.dimensions;
   const p = comp.properties || {};
 
+  const hasCustomBorder =
+    p.showBorder === true ||
+    (p.showBorder !== false &&
+      p.borderStyle &&
+      p.borderStyle !== "none" &&
+      p.borderWidth !== undefined &&
+      p.borderWidth > 0 &&
+      comp.type !== "rectangle" &&
+      comp.type !== "circle" &&
+      comp.type !== "line" &&
+      comp.type !== "table");
+
+  const borderCss = hasCustomBorder
+    ? `border: ${p.borderWidth || 0.5}mm ${p.borderStyle || "solid"} ${p.borderColor || "#cbd5e1"}; border-radius: ${p.borderRadius || 0}mm;`
+    : "";
+
   const baseStyle = `
     position: absolute;
     left: ${x}mm;
@@ -64,17 +87,27 @@ function renderComponentHtml(
     z-index: ${comp.zIndex || 1};
     box-sizing: border-box;
     overflow: hidden;
+    ${borderCss}
   `.replace(/\s+/g, " ").trim();
 
   switch (comp.type) {
     case "text": {
-      let content = p.text || "";
+      let rawContent = p.content || p.text || "";
       if (comp.dataBinding?.isDynamic && comp.dataBinding.field) {
-        content = resolveFieldValue(
+        rawContent = resolveFieldValue(
           comp.dataBinding.field,
           dataDictionary,
-          comp.dataBinding.fallback || p.text || ""
+          comp.dataBinding.fallback || p.content || p.text || ""
         );
+        rawContent = applyWordLimit(rawContent, comp.dataBinding.maxWords);
+      } else {
+        // Resolve inline dynamic tokens like {{ patient.name }}
+        rawContent = String(rawContent).replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, field) => {
+          return resolveFieldValue(field, dataDictionary, "");
+        });
+        if (comp.dataBinding?.maxWords) {
+          rawContent = applyWordLimit(rawContent, comp.dataBinding.maxWords);
+        }
       }
 
       const isHandwritten = p.isHandwritten || p.fontFamily?.toLowerCase().includes("kalam");
@@ -102,7 +135,23 @@ function renderComponentHtml(
         }
       `.replace(/\s+/g, " ").trim();
 
-      return `<div style="${textStyle}">${escapeHtml(content)}</div>`;
+      if (p.hasDottedLine) {
+        const dottedColor = p.borderColor || p.color || "#94a3b8";
+        const isMultiLine = rawContent.includes("\n") || rawContent.length > 55;
+        if (isMultiLine) {
+          return `
+            <div style="${textStyle}; background-image: repeating-linear-gradient(to bottom, transparent 0mm, transparent calc(6mm - 0.4mm), ${dottedColor} calc(6mm - 0.4mm), ${dottedColor} 6mm); line-height: 6mm; background-size: 100% 6mm;">
+              ${escapeHtml(rawContent)}
+            </div>`;
+        }
+        return `
+          <div style="${textStyle}; display: flex; align-items: baseline;">
+            <span style="padding-right: 1.5mm;">${escapeHtml(rawContent)}</span>
+            <span style="flex: 1; border-bottom: 0.4mm dotted ${dottedColor}; height: 1em;"></span>
+          </div>`;
+      }
+
+      return `<div style="${textStyle}">${escapeHtml(rawContent)}</div>`;
     }
 
     case "image": {
@@ -129,10 +178,9 @@ function renderComponentHtml(
     }
 
     case "line": {
-      const stroke = p.stroke || "#000000";
+      const stroke = p.strokeColor || p.stroke || "#000000";
       const strokeWidth = p.strokeWidth || 0.5; // mm
-      const isDashed = Array.isArray(p.strokeDash) && p.strokeDash.length > 0;
-      const borderStyle = isDashed ? "dashed" : "solid";
+      const borderStyle = p.strokeStyle || (Array.isArray(p.strokeDash) && p.strokeDash.length > 0 ? "dashed" : "solid");
 
       // Horizontal line default
       return `
@@ -143,16 +191,24 @@ function renderComponentHtml(
     }
 
     case "rectangle": {
-      const stroke = p.stroke ? `${p.strokeWidth || 0.5}mm solid ${p.stroke}` : "none";
-      const fill = p.fill || "transparent";
+      const showBorder = p.showBorder !== false && p.borderStyle !== "none";
+      const strokeColor = p.borderColor || p.stroke || "#cbd5e1";
+      const borderWidth = showBorder ? (p.borderWidth !== undefined ? p.borderWidth : 0.5) : 0;
+      const borderStyle = p.borderStyle || (borderWidth > 0 ? "solid" : "none");
+      const stroke = showBorder && borderWidth > 0 ? `${borderWidth}mm ${borderStyle} ${strokeColor}` : "none";
+      const fill = p.backgroundColor || p.fill || "transparent";
       const radius = p.borderRadius ? `${p.borderRadius}mm` : "0";
 
       return `<div style="${baseStyle}; border: ${stroke}; background-color: ${fill}; border-radius: ${radius};"></div>`;
     }
 
     case "circle": {
-      const stroke = p.stroke ? `${p.strokeWidth || 0.5}mm solid ${p.stroke}` : "none";
-      const fill = p.fill || "transparent";
+      const showBorder = p.showBorder !== false && p.borderStyle !== "none";
+      const strokeColor = p.borderColor || p.stroke || "#94a3b8";
+      const borderWidth = showBorder ? (p.borderWidth !== undefined ? p.borderWidth : 0.5) : 0;
+      const borderStyle = p.borderStyle || (borderWidth > 0 ? "solid" : "none");
+      const stroke = showBorder && borderWidth > 0 ? `${borderWidth}mm ${borderStyle} ${strokeColor}` : "none";
+      const fill = p.backgroundColor || p.fill || "transparent";
 
       return `<div style="${baseStyle}; border: ${stroke}; background-color: ${fill}; border-radius: 50%;"></div>`;
     }
@@ -216,15 +272,44 @@ function renderComponentHtml(
                 <tr>
                   ${cells
                     .map((rawCell: any) => {
+                      if (rawCell && rawCell.isMerged) return ""; // Skip cell consumed by colSpan/rowSpan
+
                       const isObj = rawCell && typeof rawCell === "object";
                       const cellType = isObj && rawCell.type === "image" ? "image" : "text";
                       const cellBg = isObj && rawCell.backgroundColor ? `background-color: ${rawCell.backgroundColor};` : "";
                       const cellAlign = isObj && rawCell.align ? rawCell.align : "left";
+                      const colSpanAttr = isObj && rawCell.colSpan && rawCell.colSpan > 1 ? `colspan="${rawCell.colSpan}"` : "";
+                      const rowSpanAttr = isObj && rawCell.rowSpan && rawCell.rowSpan > 1 ? `rowspan="${rawCell.rowSpan}"` : "";
+
+                      // Build per-cell border CSS
+                      let currentBorderCss = `border: ${borderCss};`;
+                      if (isObj) {
+                        if (rawCell.borderStyle === "none") {
+                          currentBorderCss = "border: none;";
+                        } else if (rawCell.borderWidth !== undefined || rawCell.borderStyle || rawCell.borderColor) {
+                          const w = rawCell.borderWidth !== undefined ? `${rawCell.borderWidth}mm` : `${borderWidth}mm`;
+                          const s = rawCell.borderStyle || borderStyle || "solid";
+                          const c = rawCell.borderColor || borderColor || "#94a3b8";
+                          currentBorderCss = `border: ${w} ${s} ${c};`;
+                        }
+
+                        if (rawCell.borderTop) currentBorderCss += ` border-top: ${rawCell.borderTop};`;
+                        if (rawCell.borderBottom) currentBorderCss += ` border-bottom: ${rawCell.borderBottom};`;
+                        if (rawCell.borderLeft) currentBorderCss += ` border-left: ${rawCell.borderLeft};`;
+                        if (rawCell.borderRight) currentBorderCss += ` border-right: ${rawCell.borderRight};`;
+                      }
+
+                      if (p.cellBorderHorizontal === false) {
+                        currentBorderCss += " border-top: none; border-bottom: none;";
+                      }
+                      if (p.cellBorderVertical === false) {
+                        currentBorderCss += " border-left: none; border-right: none;";
+                      }
 
                       if (cellType === "image") {
                         const imgUrl = rawCell.imageUrl || rawCell.url || "";
                         return `
-                          <td style="border: ${borderCss}; padding: ${cellPadding}mm; text-align: ${cellAlign}; vertical-align: middle; ${cellBg}">
+                          <td ${colSpanAttr} ${rowSpanAttr} style="${currentBorderCss} padding: ${cellPadding}mm; text-align: ${cellAlign}; vertical-align: middle; ${cellBg}">
                             ${
                               imgUrl
                                 ? `<img src="${escapeHtml(imgUrl)}" style="max-height: 25mm; max-width: 100%; object-fit: contain; display: block; margin: ${cellAlign === "center" ? "0 auto" : cellAlign === "right" ? "0 0 0 auto" : "0"};" />`
@@ -244,7 +329,7 @@ function renderComponentHtml(
                       const fontS = isObj && rawCell.fontSize ? `font-size: ${rawCell.fontSize}pt;` : "";
                       const textC = isObj && rawCell.color ? `color: ${rawCell.color};` : "";
 
-                      return `<td style="border: ${borderCss}; padding: ${cellPadding}mm; text-align: ${cellAlign}; vertical-align: middle; ${cellBg} ${fontW} ${fontS} ${textC}">${escapeHtml(resolvedText)}</td>`;
+                      return `<td ${colSpanAttr} ${rowSpanAttr} style="${currentBorderCss} padding: ${cellPadding}mm; text-align: ${cellAlign}; vertical-align: middle; ${cellBg} ${fontW} ${fontS} ${textC}">${escapeHtml(resolvedText)}</td>`;
                     })
                     .join("")}
                 </tr>`;
@@ -281,6 +366,61 @@ function renderComponentHtml(
           ${showDate ? `<div style="color: #666; font-size: 7pt; margin-top: 0.5mm;">Date: ${new Date().toLocaleDateString("en-IN")}</div>` : ""}
         </div>
       `.replace(/\s+/g, " ").trim();
+    }
+
+    case "checkbox": {
+      const isChecked = p.checked === true;
+      const isCircle = p.boxStyle === "circle";
+      const label = p.label || "";
+      const boxSize = p.boxSize || 3.5; // mm
+      const color = p.color || "#0f172a";
+      const fontSize = p.fontSize || 9;
+      const borderRadius = isCircle ? "50%" : "0.5mm";
+
+      return `
+        <div style="${baseStyle}; display: flex; align-items: center; gap: 1.5mm; font-family: ${p.fontFamily || "Arial, sans-serif"}; font-size: ${fontSize}pt; color: ${color};">
+          <div style="width: ${boxSize}mm; height: ${boxSize}mm; border: 0.4mm solid ${color}; border-radius: ${borderRadius}; display: flex; align-items: center; justify-content: center; font-size: 7pt; font-weight: bold; flex-shrink: 0; background-color: ${isChecked ? "#f1f5f9" : "transparent"};">
+            ${isChecked ? (isCircle ? "●" : "✓") : ""}
+          </div>
+          <span>${escapeHtml(label)}</span>
+        </div>
+      `;
+    }
+
+    case "ruled-lines": {
+      const title = p.title || "";
+      const lineCount = p.lineCount || 4;
+      const lineSpacing = p.lineSpacing || 6; // mm
+      const lineStyle = p.lineStyle || "dotted";
+      const lineColor = p.lineColor || "#64748b";
+      const lineWidth = p.lineWidth || 0.4;
+      const titleFontSize = p.titleFontSize || 9.5;
+      let content = p.content || "";
+
+      if (comp.dataBinding?.isDynamic && comp.dataBinding.field) {
+        content = resolveFieldValue(comp.dataBinding.field, dataDictionary, comp.dataBinding.fallback || p.content || "");
+        content = applyWordLimit(content, comp.dataBinding.maxWords);
+      } else if (comp.dataBinding?.maxWords && content) {
+        content = applyWordLimit(content, comp.dataBinding.maxWords);
+      }
+
+      const linesHtml = Array.from({ length: lineCount })
+        .map(() => `<div style="width: 100%; border-bottom: ${lineWidth}mm ${lineStyle} ${lineColor}; height: ${lineSpacing}mm; box-sizing: border-box;"></div>`)
+        .join("");
+
+      return `
+        <div style="${baseStyle}; font-family: Arial, sans-serif; position: relative;">
+          ${title ? `<div style="font-weight: bold; font-size: ${titleFontSize}pt; color: #0f172a; margin-bottom: 1mm;">${escapeHtml(title)}</div>` : ""}
+          <div style="position: relative; width: 100%;">
+            ${linesHtml}
+            ${content ? `
+              <div style="position: absolute; top: 0; left: 0; width: 100%; font-family: 'Kalam', cursive, sans-serif; color: #083d8d; font-size: 10pt; line-height: ${lineSpacing}mm; pointer-events: none; white-space: pre-wrap; word-break: break-word; overflow: hidden;">
+                ${escapeHtml(content)}
+              </div>
+            ` : ""}
+          </div>
+        </div>
+      `;
     }
 
     default:

@@ -9,6 +9,8 @@ import CanvasContainer from "@/components/admin/template-builder/CanvasContainer
 import PropertiesPanel from "@/components/admin/template-builder/PropertiesPanel";
 import AssetLibraryModal from "@/components/admin/template-builder/AssetLibraryModal";
 import PreviewModal from "@/components/admin/template-builder/PreviewModal";
+import SaveComponentModal from "@/components/admin/template-builder/SaveComponentModal";
+import PlaceholdersModal from "@/components/admin/template-builder/PlaceholdersModal";
 
 export default function TemplateEditorPage() {
   const params = useParams();
@@ -111,6 +113,8 @@ export default function TemplateEditorPage() {
       {/* Modals */}
       <AssetLibraryModal />
       <PreviewModal />
+      <SaveComponentModal />
+      <PlaceholdersModal />
     </div>
   );
 }

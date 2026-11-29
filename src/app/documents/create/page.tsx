@@ -7,6 +7,7 @@ import Navbar from "@/components/Navbar";
 import NoteEditorForm from "@/components/editor/NoteEditorForm";
 import TemplatePreview from "@/components/preview/TemplatePreview";
 import { TemplateProps, TEMPLATES } from "@/templates/registry";
+import { FiArrowLeft, FiLoader, FiZap, FiEdit3, FiFileText, FiSave } from "react-icons/fi";
 
 interface AdmissionDetail {
   id: string;
@@ -303,10 +304,10 @@ function CreateDocumentContent() {
     : null;
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
       <Navbar />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 overflow-y-auto">
         <div className="mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">
@@ -319,9 +320,10 @@ function CreateDocumentContent() {
 
           <Link
             href="/documents"
-            className="text-sm text-gray-600 hover:text-gray-900 border border-gray-300 rounded px-3 py-1.5"
+            className="inline-flex items-center gap-1.5 text-sm text-gray-600 hover:text-gray-900 border border-gray-300 rounded px-3 py-1.5 transition-colors"
           >
-            ← Back to Documents
+            <FiArrowLeft className="w-4 h-4" />
+            <span>Back to Documents</span>
           </Link>
         </div>
 
@@ -402,14 +404,17 @@ function CreateDocumentContent() {
                 >
                   {isGenerating ? (
                     <>
-                      <span className="animate-spin">⏳</span> Generating Note with AI...
+                      <FiLoader className="w-4 h-4 animate-spin" />
+                      <span>Generating Note with AI...</span>
                     </>
                   ) : (
                     <>
-                      <span>✨</span>{" "}
-                      {hasGenerated
-                        ? `Regenerate Full ${TEMPLATES[selectedTemplateSlug]?.name || "Note"}`
-                        : `Generate ${TEMPLATES[selectedTemplateSlug]?.name || "Draft"} with AI`}
+                      <FiZap className="w-4 h-4" />
+                      <span>
+                        {hasGenerated
+                          ? `Regenerate Full ${TEMPLATES[selectedTemplateSlug]?.name || "Note"}`
+                          : `Generate ${TEMPLATES[selectedTemplateSlug]?.name || "Draft"} with AI`}
+                      </span>
                     </>
                   )}
                 </button>
@@ -446,24 +451,26 @@ function CreateDocumentContent() {
               <button
                 type="button"
                 onClick={() => setActiveTab("editor")}
-                className={`px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
+                className={`flex items-center gap-1.5 px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
                   activeTab === "editor"
                     ? "border-blue-600 text-blue-600"
                     : "border-transparent text-gray-500 hover:text-gray-700"
                 }`}
               >
-                ✏️ Edit Sections ({Object.keys(aiContent).length} fields)
+                <FiEdit3 className="w-4 h-4" />
+                <span>Edit Sections ({Object.keys(aiContent).length} fields)</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("preview")}
-                className={`px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
+                className={`flex items-center gap-1.5 px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
                   activeTab === "preview"
                     ? "border-blue-600 text-blue-600"
                     : "border-transparent text-gray-500 hover:text-gray-700"
                 }`}
               >
-                📄 A4 Document Preview
+                <FiFileText className="w-4 h-4" />
+                <span>A4 Document Preview</span>
               </button>
             </div>
 
@@ -508,9 +515,10 @@ function CreateDocumentContent() {
                         type="button"
                         onClick={() => handleSaveDraft(aiContent)}
                         disabled={isSaving}
-                        className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-semibold disabled:opacity-50"
+                        className="inline-flex items-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-semibold disabled:opacity-50 transition-colors"
                       >
-                        {isSaving ? "Saving..." : "💾 Save and Finalize Draft"}
+                        <FiSave className="w-4 h-4" />
+                        <span>{isSaving ? "Saving..." : "Save and Finalize Draft"}</span>
                       </button>
                     </div>
                   </div>

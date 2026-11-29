@@ -58,6 +58,7 @@ model User {
   auditLogs          AuditLog[]
   createdTemplates   Template[]        @relation("TemplateCreatedBy")
   templateVersions   TemplateVersion[] @relation("TemplateVersionCreatedBy")
+  savedComponents    SavedComponent[]  @relation("SavedComponentCreatedBy")
 }
 
 model Patient {
@@ -203,6 +204,23 @@ model TemplateVersion {
 
   @@unique([templateId, versionNumber])
   @@index([templateId])
+}
+
+model SavedComponent {
+  id          String   @id @default(cuid())
+  name        String
+  category    String   @default("custom") // headers, patient_info, vitals, checklists, lined_sections, tables, custom
+  description String?
+  component   Json     // Full component data { type, name, dimensions, properties, dataBinding, etc. }
+  isGlobal    Boolean  @default(true)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User? @relation("SavedComponentCreatedBy", fields: [createdById], references: [id])
+
+  @@index([category])
+  @@index([createdById])
 }
 
 model Document {

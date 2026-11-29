@@ -9,15 +9,73 @@
 }
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f8fafc;
+  --foreground: #0f172a;
+
+  /* Centralized Theme Palette Variables */
+  --theme-primary: #2563eb;         /* Hospital Primary Blue (blue-600) */
+  --theme-primary-hover: #1d4ed8;   /* Primary Hover State (blue-700) */
+  --theme-primary-light: #eff6ff;   /* Primary Background Tint (blue-50) */
+  --theme-primary-border: #bfdbfe;  /* Primary Border (blue-200) */
+  --theme-primary-dark: #1e40af;    /* Primary Deep (blue-800) */
+
+  --theme-brand: #0f172a;           /* Brand Header & Ribbons (slate-900) */
+  --theme-brand-surface: #1e293b;   /* Brand Secondary (slate-800) */
+
+  --theme-surface: #ffffff;         /* Main White Surface (cards, modals) */
+  --theme-surface-muted: #f1f5f9;   /* App Canvas / Muted Page (slate-100) */
+  --theme-surface-subtle: #e2e8f0;  /* Component Sub-panels (slate-200) */
+
+  --theme-border: #e2e8f0;          /* Standard Border (slate-200) */
+  --theme-border-strong: #cbd5e1;   /* Input & Card Border (slate-300) */
+
+  --theme-text-main: #0f172a;       /* Primary Heading Text (slate-900) */
+  --theme-text-body: #334155;       /* Regular Body Text (slate-700) */
+  --theme-text-muted: #64748b;      /* Secondary & Meta Text (slate-500) */
+
+  --theme-success: #16a34a;         /* Verified / Published (green-600) */
+  --theme-success-light: #f0fdf4;   /* Green Tint (green-50) */
+  --theme-warning: #d97706;         /* Draft / Alert (amber-600) */
+  --theme-warning-light: #fffbeb;   /* Amber Tint (amber-50) */
+  --theme-danger: #dc2626;          /* Delete / Error (red-600) */
+  --theme-danger-light: #fef2f2;    /* Red Tint (red-50) */
+  --theme-accent: #6366f1;          /* Indigo Accent (indigo-500) */
 }
 
-@theme inline {
+@theme {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  /* Centralized Theme Design Tokens */
+  --color-primary: var(--theme-primary);
+  --color-primary-hover: var(--theme-primary-hover);
+  --color-primary-light: var(--theme-primary-light);
+  --color-primary-border: var(--theme-primary-border);
+  --color-primary-dark: var(--theme-primary-dark);
+
+  --color-brand: var(--theme-brand);
+  --color-brand-surface: var(--theme-brand-surface);
+
+  --color-surface: var(--theme-surface);
+  --color-surface-muted: var(--theme-surface-muted);
+  --color-surface-subtle: var(--theme-surface-subtle);
+
+  --color-border: var(--theme-border);
+  --color-border-strong: var(--theme-border-strong);
+
+  --color-text-main: var(--theme-text-main);
+  --color-text-body: var(--theme-text-body);
+  --color-text-muted: var(--theme-text-muted);
+
+  --color-success: var(--theme-success);
+  --color-success-light: var(--theme-success-light);
+  --color-warning: var(--theme-warning);
+  --color-warning-light: var(--theme-warning-light);
+  --color-danger: var(--theme-danger);
+  --color-danger-light: var(--theme-danger-light);
+  --color-accent: var(--theme-accent);
 }
 
 @media (prefers-color-scheme: dark) {

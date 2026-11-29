@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
 import { SAMPLE_PREVIEW_DATA } from "@/lib/template-builder/data-resolver";
+import { FiDownload, FiX } from "react-icons/fi";
 
 export default function PreviewModal() {
   const { isPreviewOpen, setIsPreviewOpen, templateId, name, pages } = useTemplateBuilderStore();
@@ -122,17 +123,17 @@ export default function PreviewModal() {
             <button
               onClick={handleDownloadPdf}
               disabled={downloadingPdf}
-              className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:bg-emerald-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:bg-emerald-700 disabled:opacity-50 transition-colors"
             >
-              <span>📄</span>
+              <FiDownload className="w-3.5 h-3.5" />
               <span>{downloadingPdf ? "Generating PDF..." : "Download Preview PDF"}</span>
             </button>
 
             <button
               onClick={() => setIsPreviewOpen(false)}
-              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
             >
-              ✕
+              <FiX className="w-4 h-4" />
             </button>
           </div>
         </div>

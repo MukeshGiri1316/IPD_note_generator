@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import SectionEditor from "./SectionEditor";
 import { SECTION_LABELS, TEMPLATE_SECTIONS } from "@/templates/registry";
+import { FiEye, FiSave } from "react-icons/fi";
 
 interface NoteEditorFormProps {
   admissionId: string;
@@ -24,26 +25,27 @@ export default function NoteEditorForm({
   onChangeContent,
 }: NoteEditorFormProps) {
   const [content, setContent] = useState<Record<string, string>>(initialContent || {});
+  const contentRef = useRef<Record<string, string>>(initialContent || {});
   const [regeneratingKey, setRegeneratingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // Sync state whenever initialContent changes (e.g., when AI generation finishes)
+  // Sync state whenever initialContent changes from outside (e.g., initial full AI generation)
   useEffect(() => {
-    if (initialContent) {
+    if (initialContent && initialContent !== contentRef.current) {
+      contentRef.current = initialContent;
       setContent(initialContent);
     }
   }, [initialContent]);
 
   const handleFieldChange = (key: string, value: string) => {
-    setContent((prev) => {
-      const next = {
-        ...prev,
-        [key]: value,
-      };
-      onChangeContent?.(next);
-      return next;
-    });
+    const next = {
+      ...contentRef.current,
+      [key]: value,
+    };
+    contentRef.current = next;
+    setContent(next);
+    onChangeContent?.(next);
   };
 
   const handleRegenerateSection = async (sectionKey: string, label: string) => {
@@ -66,14 +68,13 @@ export default function NoteEditorForm({
         throw new Error(data.error || "Failed to regenerate section");
       }
 
-      setContent((prev) => {
-        const next = {
-          ...prev,
-          [sectionKey]: data.content,
-        };
-        onChangeContent?.(next);
-        return next;
-      });
+      const next = {
+        ...contentRef.current,
+        [sectionKey]: data.content,
+      };
+      contentRef.current = next;
+      setContent(next);
+      onChangeContent?.(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error regenerating section");
     } finally {
@@ -84,7 +85,7 @@ export default function NoteEditorForm({
   const handleSave = async () => {
     try {
       setError(null);
-      await onSaveDraft(content);
+      await onSaveDraft(contentRef.current);
       setSuccessMessage("Draft saved successfully!");
       setTimeout(() => setSuccessMessage(null), 3000);
     } catch (err) {
@@ -150,19 +151,21 @@ export default function NoteEditorForm({
       <div className="flex items-center justify-between pt-4 border-t border-gray-200">
         <button
           type="button"
-          onClick={() => onPreview(content)}
-          className="px-4 py-2 border border-gray-300 text-gray-700 hover:bg-gray-50 rounded text-sm font-medium transition-colors"
+          onClick={() => onPreview(contentRef.current)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 border border-gray-300 text-gray-700 hover:bg-gray-50 rounded text-sm font-medium transition-colors"
         >
-          👁 Live Preview
+          <FiEye className="w-4 h-4" />
+          <span>Live Preview</span>
         </button>
 
         <button
           type="button"
           onClick={handleSave}
           disabled={isSaving}
-          className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-medium transition-colors disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-medium transition-colors disabled:opacity-50"
         >
-          {isSaving ? "Saving..." : "💾 Save Changes"}
+          <FiSave className="w-4 h-4" />
+          <span>{isSaving ? "Saving..." : "Save Changes"}</span>
         </button>
       </div>
     </div>

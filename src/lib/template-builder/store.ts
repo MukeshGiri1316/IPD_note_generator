@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { TemplateComponentData, TemplatePageData } from "@/types/template-builder";
+import { TemplateComponentData, TemplatePageData, TemplatePlaceholder } from "@/types/template-builder";
 
 export interface TemplateBuilderState {
   // Template metadata
@@ -9,6 +9,7 @@ export interface TemplateBuilderState {
   category: string;
   status: string;
   currentVersion: number;
+  placeholders: TemplatePlaceholder[];
 
   // Pages & components
   pages: TemplatePageData[];
@@ -33,15 +34,21 @@ export interface TemplateBuilderState {
   isAssetPickerOpen: boolean;
   assetPickerCallback: ((asset: { id: string; secureUrl: string; name: string }) => void) | null;
   isPreviewOpen: boolean;
+  isPlaceholderModalOpen: boolean;
+  isSaveComponentModalOpen: boolean;
 
   // Actions
   initTemplate: (template: any) => void;
-  setTemplateMeta: (meta: { name?: string; description?: string; category?: string; status?: string }) => void;
+  setTemplateMeta: (meta: { name?: string; description?: string; category?: string; status?: string; currentVersion?: number }) => void;
+  addPlaceholder: (placeholder: TemplatePlaceholder) => void;
+  updatePlaceholder: (key: string, updates: Partial<TemplatePlaceholder>) => void;
+  deletePlaceholder: (key: string) => void;
   setCurrentPageIndex: (index: number) => void;
   addPage: () => void;
   removePage: (index: number) => void;
   selectComponent: (id: string | null) => void;
   addComponent: (type: string, initialProps?: Partial<TemplateComponentData>) => void;
+  addCompositeComponent: (componentData: Partial<TemplateComponentData>) => void;
   updateComponent: (id: string, updates: Partial<TemplateComponentData>, recordHistory?: boolean) => void;
   deleteComponent: (id: string) => void;
   duplicateComponent: (id: string) => void;
@@ -55,6 +62,8 @@ export interface TemplateBuilderState {
   openAssetPicker: (callback: (asset: { id: string; secureUrl: string; name: string }) => void) => void;
   closeAssetPicker: () => void;
   setIsPreviewOpen: (open: boolean) => void;
+  setIsPlaceholderModalOpen: (open: boolean) => void;
+  setIsSaveComponentModalOpen: (open: boolean) => void;
 }
 
 const MAX_HISTORY = 30;
@@ -70,6 +79,7 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
   category: "GENERAL",
   status: "DRAFT",
   currentVersion: 1,
+  placeholders: [],
 
   pages: [
     {
@@ -97,6 +107,8 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
   isAssetPickerOpen: false,
   assetPickerCallback: null,
   isPreviewOpen: false,
+  isPlaceholderModalOpen: false,
+  isSaveComponentModalOpen: false,
 
   initTemplate: (template) => {
     const rawPages = template.pages && template.pages.length > 0 ? template.pages : [
@@ -108,6 +120,19 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
         components: [],
       },
     ];
+
+    let parsedPlaceholders: TemplatePlaceholder[] = [];
+    if (Array.isArray(template.placeholders)) {
+      parsedPlaceholders = template.placeholders;
+    } else if (template.placeholders && typeof template.placeholders === "object") {
+      parsedPlaceholders = Object.entries(template.placeholders).map(([key, val]: [string, any]) => ({
+        key,
+        label: typeof val === "string" ? val : val?.label || key,
+        fallback: typeof val === "object" ? val?.fallback || "" : "",
+        category: typeof val === "object" ? val?.category || "Custom" : "Custom",
+        type: typeof val === "object" ? val?.type || "text" : "text",
+      }));
+    }
 
     const formattedPages: TemplatePageData[] = rawPages.map((p: any, idx: number) => ({
       id: p.id,
@@ -138,6 +163,7 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       category: template.category || "GENERAL",
       status: template.status || "DRAFT",
       currentVersion: template.currentVersion || 1,
+      placeholders: parsedPlaceholders,
       pages: formattedPages,
       currentPageIndex: 0,
       selectedComponentId: null,
@@ -147,6 +173,33 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       lastSavedAt: new Date(),
     });
   },
+
+  addPlaceholder: (placeholder) => {
+    const { placeholders } = get();
+    const existingIdx = placeholders.findIndex((p) => p.key === placeholder.key);
+    let nextPlaceholders: TemplatePlaceholder[];
+    if (existingIdx >= 0) {
+      nextPlaceholders = [...placeholders];
+      nextPlaceholders[existingIdx] = { ...nextPlaceholders[existingIdx], ...placeholder };
+    } else {
+      nextPlaceholders = [...placeholders, placeholder];
+    }
+    set({ placeholders: nextPlaceholders, saveStatus: "unsaved" });
+  },
+
+  updatePlaceholder: (key, updates) => {
+    const { placeholders } = get();
+    const nextPlaceholders = placeholders.map((p) => (p.key === key ? { ...p, ...updates } : p));
+    set({ placeholders: nextPlaceholders, saveStatus: "unsaved" });
+  },
+
+  deletePlaceholder: (key) => {
+    const { placeholders } = get();
+    set({ placeholders: placeholders.filter((p) => p.key !== key), saveStatus: "unsaved" });
+  },
+
+  setIsPlaceholderModalOpen: (open) => set({ isPlaceholderModalOpen: open }),
+  setIsSaveComponentModalOpen: (open) => set({ isSaveComponentModalOpen: open }),
 
   setTemplateMeta: (meta) => {
     set((state) => ({
@@ -301,6 +354,29 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
           fontSize: 10,
         };
         break;
+      case "checkbox":
+        defaultDimensions = { width: 55, height: 8 };
+        defaultProperties = {
+          label: "Checkbox Item",
+          checked: false,
+          boxStyle: "square",
+          fontSize: 9.5,
+          color: "#1e293b",
+        };
+        break;
+      case "ruled-lines":
+        defaultDimensions = { width: 190, height: 28 };
+        defaultProperties = {
+          title: "Chief Complaints:",
+          lineCount: 4,
+          lineSpacing: 6,
+          lineStyle: "dotted",
+          lineColor: "#64748b",
+          lineWidth: 0.4,
+          titleFontSize: 9.5,
+          content: "",
+        };
+        break;
     }
 
     const newComponent: TemplateComponentData = {
@@ -317,6 +393,40 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
 
     const nextPages = deepClonePages(pages);
     nextPages[currentPageIndex].components.push(newComponent);
+
+    set({
+      history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
+      future: [],
+      pages: nextPages,
+      selectedComponentId: id,
+      saveStatus: "unsaved",
+    });
+  },
+
+  addCompositeComponent: (componentData) => {
+    const { pages, currentPageIndex, history } = get();
+    const page = pages[currentPageIndex];
+    if (!page) return;
+
+    const id = `comp-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const maxZ = page.components.reduce((max: number, c: TemplateComponentData) => Math.max(max, c.zIndex), 0);
+
+    const compToAdd: TemplateComponentData = {
+      id,
+      pageId: page.id || `page-${currentPageIndex + 1}`,
+      type: componentData.type || "rectangle",
+      name: componentData.name || "Custom Block",
+      position: componentData.position || { x: 10, y: 30 + (page.components.length % 6) * 12 },
+      dimensions: componentData.dimensions || { width: 190, height: 25 },
+      properties: JSON.parse(JSON.stringify(componentData.properties || {})),
+      dataBinding: componentData.dataBinding ? JSON.parse(JSON.stringify(componentData.dataBinding)) : undefined,
+      assetId: componentData.assetId,
+      asset: componentData.asset,
+      zIndex: maxZ + 1,
+    };
+
+    const nextPages = deepClonePages(pages);
+    nextPages[currentPageIndex].components.push(compToAdd);
 
     set({
       history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],

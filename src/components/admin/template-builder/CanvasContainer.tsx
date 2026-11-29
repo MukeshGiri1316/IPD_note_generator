@@ -29,7 +29,7 @@ export default function CanvasContainer() {
   const totalPages = pages.length;
 
   return (
-    <div className="relative flex flex-1 flex-col h-full overflow-hidden bg-slate-100">
+    <div className="relative flex flex-1 flex-col h-full overflow-hidden bg-slate-200/90">
       {/* Canvas Area */}
       <div className="flex-1 overflow-auto">
         <KonvaStage />

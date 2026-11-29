@@ -4,6 +4,7 @@ import Navbar from "@/components/Navbar";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { notFound, redirect } from "next/navigation";
+import { FiPlus, FiZap, FiFileText } from "react-icons/fi";
 
 interface PageProps {
   params: Promise<{ patientId: string }>;
@@ -43,10 +44,10 @@ export default async function PatientDetailPage({ params }: PageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
       <Navbar />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 overflow-y-auto">
         {/* Navigation Breadcrumb */}
         <div className="mb-6 flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm text-gray-500">
@@ -61,7 +62,8 @@ export default async function PatientDetailPage({ params }: PageProps) {
             href={`/admissions/new?patientId=${patient.id}`}
             className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded text-sm font-medium transition-colors"
           >
-            <span>➕</span> New Admission
+            <FiPlus className="w-4 h-4" />
+            <span>New Admission</span>
           </Link>
         </div>
 
@@ -149,9 +151,10 @@ export default async function PatientDetailPage({ params }: PageProps) {
                     <div className="flex items-center gap-3">
                       <Link
                         href={`/documents/create?admissionId=${adm.id}`}
-                        className="inline-flex items-center gap-1 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-medium"
+                        className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-medium transition-colors"
                       >
-                        <span>✨</span> Generate Note
+                        <FiZap className="w-3.5 h-3.5" />
+                        <span>Generate Note</span>
                       </Link>
                       <Link
                         href={`/admissions/${adm.id}`}
@@ -198,7 +201,7 @@ export default async function PatientDetailPage({ params }: PageProps) {
                             href={`/documents/${doc.id}`}
                             className="inline-flex items-center gap-2 px-2.5 py-1 rounded border border-gray-200 bg-white hover:border-blue-300 text-xs"
                           >
-                            <span>📄</span>
+                            <FiFileText className="w-3.5 h-3.5 text-blue-600" />
                             <span className="font-medium text-gray-800">
                               Discharge Summary
                             </span>

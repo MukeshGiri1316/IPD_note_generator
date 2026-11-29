@@ -4,6 +4,18 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
+import {
+  FiRotateCcw,
+  FiRotateCw,
+  FiCheck,
+  FiAlertTriangle,
+  FiTag,
+  FiEye,
+  FiSave,
+  FiUploadCloud,
+  FiArrowLeft,
+  FiGrid,
+} from "react-icons/fi";
 
 export default function EditorHeader() {
   const router = useRouter();
@@ -25,33 +37,52 @@ export default function EditorHeader() {
     gridSnap,
     setGridSnap,
     pages,
+    placeholders,
     setIsPreviewOpen,
+    setIsPlaceholderModalOpen,
   } = useTemplateBuilderStore();
 
   const [isSaving, setIsSaving] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
 
-  const handleSaveDraft = async () => {
+  const executeSaveDraft = async () => {
     if (!templateId) return;
+    setIsSaving(true);
+    setSaveStatus("saving");
+
+    const sanitizedPages = pages.map((p) => ({
+      ...p,
+      metadata: p.metadata ?? null,
+      background: p.background || "#ffffff",
+      components: (p.components || []).map((c) => ({
+        ...c,
+        name: c.name || null,
+        assetId: c.assetId || null,
+        properties: c.properties || {},
+      })),
+    }));
+
+    const res = await fetch(`/api/admin/templates/${templateId}/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        pages: sanitizedPages,
+        placeholders,
+      }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || "Failed to save draft");
+    }
+
+    setSaveStatus("saved");
+  };
+
+  const handleSaveDraft = async () => {
     try {
-      setIsSaving(true);
-      setSaveStatus("saving");
-
-      const res = await fetch(`/api/admin/templates/${templateId}/save`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name,
-          pages,
-        }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Failed to save draft");
-      }
-
-      setSaveStatus("saved");
+      await executeSaveDraft();
     } catch (error: any) {
       console.error("Save draft error:", error);
       setSaveStatus("error", error.message);
@@ -70,7 +101,7 @@ export default function EditorHeader() {
     try {
       setIsPublishing(true);
       // First save current draft changes
-      await handleSaveDraft();
+      await executeSaveDraft();
 
       const res = await fetch(`/api/admin/templates/${templateId}/publish`, {
         method: "POST",
@@ -82,13 +113,17 @@ export default function EditorHeader() {
       }
 
       const data = await res.json();
-      setTemplateMeta({ status: "PUBLISHED" });
+      setTemplateMeta({
+        status: "PUBLISHED",
+        currentVersion: data.version?.versionNumber || currentVersion + 1,
+      });
       alert(`Template Version ${data.version.versionNumber} published successfully!`);
     } catch (error: any) {
       console.error("Publish error:", error);
       alert(`Error publishing template: ${error.message}`);
     } finally {
       setIsPublishing(false);
+      setIsSaving(false);
     }
   };
 
@@ -101,7 +136,7 @@ export default function EditorHeader() {
           className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors"
           title="Back to Templates"
         >
-          ←
+          <FiArrowLeft className="w-4 h-4" />
         </Link>
 
         <div className="flex items-center gap-3">
@@ -133,15 +168,17 @@ export default function EditorHeader() {
             </span>
           )}
           {saveStatus === "saved" && (
-            <span className="text-emerald-600 flex items-center gap-1">
-              ✓ Saved {lastSavedAt && `at ${lastSavedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+            <span className="text-emerald-600 flex items-center gap-1 font-medium">
+              <FiCheck className="w-3.5 h-3.5" /> Saved {lastSavedAt && `at ${lastSavedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
             </span>
           )}
           {saveStatus === "unsaved" && (
             <span className="text-amber-600 font-medium">● Unsaved changes</span>
           )}
           {saveStatus === "error" && (
-            <span className="text-red-600 font-medium">⚠️ Error saving</span>
+            <span className="text-red-600 font-medium flex items-center gap-1">
+              <FiAlertTriangle className="w-3.5 h-3.5" /> Error saving
+            </span>
           )}
         </div>
       </div>
@@ -154,7 +191,7 @@ export default function EditorHeader() {
           className="rounded p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent"
           title="Undo (Ctrl+Z)"
         >
-          ↶
+          <FiRotateCcw className="w-4 h-4" />
         </button>
         <button
           onClick={redo}
@@ -162,14 +199,14 @@ export default function EditorHeader() {
           className="rounded p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent"
           title="Redo (Ctrl+Shift+Z)"
         >
-          ↷
+          <FiRotateCw className="w-4 h-4" />
         </button>
 
         <div className="h-5 w-px bg-slate-200 mx-1" />
 
         <button
           onClick={() => setZoom(zoom - 0.1)}
-          className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100"
+          className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 font-bold"
           title="Zoom Out"
         >
           −
@@ -179,7 +216,7 @@ export default function EditorHeader() {
         </span>
         <button
           onClick={() => setZoom(zoom + 0.1)}
-          className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100"
+          className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 font-bold"
           title="Zoom In"
         >
           +
@@ -196,18 +233,27 @@ export default function EditorHeader() {
           }`}
           title="Toggle Grid & Snapping"
         >
-          <span>#</span>
+          <FiGrid className="w-3.5 h-3.5" />
           <span>Snap</span>
         </button>
       </div>
 
       {/* Right: Actions (Preview, Save Draft, Publish) */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5">
+        <button
+          onClick={() => setIsPlaceholderModalOpen(true)}
+          className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 shadow-xs hover:bg-blue-100 transition-colors"
+          title="Manage dynamic placeholders and tokens"
+        >
+          <FiTag className="w-3.5 h-3.5" />
+          <span>Dynamic Fields ({placeholders.length})</span>
+        </button>
+
         <button
           onClick={() => setIsPreviewOpen(true)}
           className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition-colors"
         >
-          <span>👁️</span>
+          <FiEye className="w-3.5 h-3.5" />
           <span>Preview</span>
         </button>
 
@@ -216,7 +262,7 @@ export default function EditorHeader() {
           disabled={isSaving}
           className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50 transition-colors"
         >
-          <span>💾</span>
+          <FiSave className="w-3.5 h-3.5" />
           <span>{isSaving ? "Saving..." : "Save Draft"}</span>
         </button>
 
@@ -225,7 +271,7 @@ export default function EditorHeader() {
           disabled={isPublishing}
           className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow hover:bg-blue-700 disabled:opacity-50 transition-colors"
         >
-          <span>🚀</span>
+          <FiUploadCloud className="w-3.5 h-3.5" />
           <span>{isPublishing ? "Publishing..." : "Publish"}</span>
         </button>
       </div>

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
+import { FiAlertTriangle, FiImage, FiTrash2, FiX, FiUploadCloud } from "react-icons/fi";
 
 interface Asset {
   id: string;
@@ -150,8 +151,9 @@ export default function AssetLibraryModal() {
         </div>
 
         {errorMsg && (
-          <div className="bg-red-50 border-b border-red-200 px-6 py-2.5 text-xs font-medium text-red-700">
-            ⚠️ {errorMsg}
+          <div className="bg-red-50 border-b border-red-200 px-6 py-2.5 text-xs font-medium text-red-700 flex items-center gap-1.5">
+            <FiAlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{errorMsg}</span>
           </div>
         )}
 
@@ -163,8 +165,8 @@ export default function AssetLibraryModal() {
             </div>
           ) : assets.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-slate-400 gap-2">
-              <span className="text-3xl">🖼️</span>
-              <p className="text-sm">No assets found in this category.</p>
+              <FiImage className="w-10 h-10 text-slate-300" />
+              <p className="text-sm font-medium text-slate-600">No assets found in this category.</p>
               <p className="text-xs">Upload an image to get started.</p>
             </div>
           ) : (
@@ -210,10 +212,10 @@ export default function AssetLibraryModal() {
                     </button>
                     <button
                       onClick={() => handleDeleteAsset(asset.id)}
-                      className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                      className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors"
                       title="Delete asset"
                     >
-                      🗑️
+                      <FiTrash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>

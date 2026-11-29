@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
+import { FiFileText, FiEdit3, FiCopy, FiTrash2, FiPlus } from "react-icons/fi";
 
 interface TemplateItem {
   id: string;
@@ -168,10 +169,10 @@ export default function AdminTemplatesPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
       <Navbar />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 overflow-y-auto">
         {/* Header section */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
           <div>
@@ -252,16 +253,17 @@ export default function AdminTemplatesPage() {
           </div>
         ) : templates.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-white p-12 text-center">
-            <span className="text-4xl">📄</span>
-            <h3 className="mt-4 text-base font-semibold text-slate-800">No templates found</h3>
+            <FiFileText className="w-12 h-12 text-slate-300 mx-auto mb-2" />
+            <h3 className="mt-2 text-base font-semibold text-slate-800">No templates found</h3>
             <p className="mt-1 text-sm text-slate-500 max-w-sm">
               Get started by creating your first custom IPD note template using the visual canvas builder.
             </p>
             <button
               onClick={() => setIsCreateOpen(true)}
-              className="mt-5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+              className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
             >
-              + Create Template
+              <FiPlus className="w-4 h-4" />
+              <span>Create Template</span>
             </button>
           </div>
         ) : (
@@ -306,25 +308,26 @@ export default function AdminTemplatesPage() {
                 <div className="mt-4 flex items-center gap-2 pt-2">
                   <Link
                     href={`/admin/templates/${t.id}/edit`}
-                    className="flex-1 rounded-lg bg-blue-600 py-2 text-center text-xs font-semibold text-white hover:bg-blue-700 transition-colors shadow-xs"
+                    className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 py-2 text-center text-xs font-semibold text-white hover:bg-blue-700 transition-colors shadow-xs"
                   >
-                    Open Editor 🎨
+                    <FiEdit3 className="w-3.5 h-3.5" />
+                    <span>Open Editor</span>
                   </Link>
 
                   <button
                     onClick={() => handleDuplicateTemplate(t)}
-                    className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
+                    className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 transition-colors"
                     title="Duplicate Template"
                   >
-                    📋
+                    <FiCopy className="w-3.5 h-3.5" />
                   </button>
 
                   <button
                     onClick={() => handleDeleteTemplate(t.id, t.name)}
-                    className="rounded-lg border border-slate-200 p-2 text-red-500 hover:bg-red-50"
+                    className="rounded-lg border border-slate-200 p-2 text-red-500 hover:bg-red-50 transition-colors"
                     title="Delete Template"
                   >
-                    🗑️
+                    <FiTrash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>

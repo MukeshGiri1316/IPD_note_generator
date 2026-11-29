@@ -7,11 +7,8 @@ import { NextRequest, NextResponse } from "next/server";
  */
 
 const PUBLIC_PATHS = [
-  "/",
   "/login",
   "/register",
-  "/api/generate",
-  "/api/sample-template",
   "/api/auth/login",
   "/api/auth/register",
 ];

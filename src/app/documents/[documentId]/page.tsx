@@ -6,6 +6,7 @@ import Navbar from "@/components/Navbar";
 import NoteEditorForm from "@/components/editor/NoteEditorForm";
 import TemplatePreview from "@/components/preview/TemplatePreview";
 import { TemplateProps } from "@/templates/registry";
+import { FiDownload, FiCheckCircle, FiFileText, FiEdit3, FiClock } from "react-icons/fi";
 
 interface DocumentDetail {
   id: string;
@@ -187,9 +188,9 @@ export default function DocumentDetailPage({ params }: PageProps) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col">
+      <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
         <Navbar />
-        <div className="p-12 text-center text-sm text-gray-500">
+        <div className="flex-1 p-12 text-center text-sm text-gray-500">
           Loading document...
         </div>
       </div>
@@ -198,9 +199,9 @@ export default function DocumentDetailPage({ params }: PageProps) {
 
   if (error || !doc) {
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col">
+      <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
         <Navbar />
-        <div className="p-12 text-center text-sm text-red-600">
+        <div className="flex-1 p-12 text-center text-sm text-red-600">
           {error || "Document not found."}
         </div>
       </div>
@@ -234,10 +235,10 @@ export default function DocumentDetailPage({ params }: PageProps) {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
       <Navbar />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 overflow-y-auto">
         {/* Navigation Breadcrumb */}
         <div className="mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div className="flex items-center gap-2 text-sm text-gray-500">
@@ -256,7 +257,8 @@ export default function DocumentDetailPage({ params }: PageProps) {
               disabled={isDownloadingPdf}
               className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-semibold disabled:opacity-50 transition-colors"
             >
-              {isDownloadingPdf ? "Generating PDF..." : "📥 Download PDF"}
+              <FiDownload className="w-4 h-4" />
+              <span>{isDownloadingPdf ? "Generating PDF..." : "Download PDF"}</span>
             </button>
 
             {canApprove && (
@@ -265,7 +267,8 @@ export default function DocumentDetailPage({ params }: PageProps) {
                 disabled={isApproving}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold disabled:opacity-50 transition-colors"
               >
-                {isApproving ? "Approving..." : "✅ Approve Document"}
+                <FiCheckCircle className="w-4 h-4" />
+                <span>{isApproving ? "Approving..." : "Approve Document"}</span>
               </button>
             )}
           </div>
@@ -319,37 +322,40 @@ export default function DocumentDetailPage({ params }: PageProps) {
           <div className="flex border-b border-gray-200">
             <button
               onClick={() => setActiveTab("preview")}
-              className={`px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
+              className={`flex items-center gap-1.5 px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
                 activeTab === "preview"
                   ? "border-blue-600 text-blue-600"
                   : "border-transparent text-gray-500 hover:text-gray-700"
               }`}
             >
-              📄 Document Preview
+              <FiFileText className="w-4 h-4" />
+              <span>Document Preview</span>
             </button>
 
             {!isApproved && (
               <button
                 onClick={() => setActiveTab("editor")}
-                className={`px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
+                className={`flex items-center gap-1.5 px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
                   activeTab === "editor"
                     ? "border-blue-600 text-blue-600"
                     : "border-transparent text-gray-500 hover:text-gray-700"
                 }`}
               >
-                ✏️ Edit Content
+                <FiEdit3 className="w-4 h-4" />
+                <span>Edit Content</span>
               </button>
             )}
 
             <button
               onClick={() => setActiveTab("versions")}
-              className={`px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
+              className={`flex items-center gap-1.5 px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
                 activeTab === "versions"
                   ? "border-blue-600 text-blue-600"
                   : "border-transparent text-gray-500 hover:text-gray-700"
               }`}
             >
-              🕒 Revisions ({doc.versions.length})
+              <FiClock className="w-4 h-4" />
+              <span>Revisions ({doc.versions.length})</span>
             </button>
           </div>
 

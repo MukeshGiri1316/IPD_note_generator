@@ -78,6 +78,9 @@ export async function PUT(
         description: validated.description,
         category: validated.category,
         status: validated.status,
+        ...(validated.placeholders !== undefined && {
+          placeholders: validated.placeholders ? JSON.parse(JSON.stringify(validated.placeholders)) : null,
+        }),
       },
     });
 
