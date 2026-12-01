@@ -30,6 +30,7 @@ function normalizeCell(cell: any): TableCell {
   }
   if (cell && typeof cell === "object") {
     return {
+      ...cell,
       type: cell.type || (cell.imageUrl ? "image" : "text"),
       content: cell.content || "",
       imageUrl: cell.imageUrl || "",
@@ -48,15 +49,25 @@ export default function PropertiesPanel() {
   const [isTableModalOpen, setIsTableModalOpen] = useState(false);
   const [selectedCellPos, setSelectedCellPos] = useState<{ row: number; col: number } | null>(null);
   const [isRightCollapsed, setIsRightCollapsed] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
 
   const {
     pages,
     currentPageIndex,
     selectedComponentId,
+    selectedComponentIds,
+    editingGroupChildId,
     selectComponent,
+    toggleSelectComponent,
+    setEditingGroupChildId,
     updateComponent,
+    updateGroupChild,
     deleteComponent,
+    deleteSelectedComponents,
     duplicateComponent,
+    groupSelectedComponents,
+    ungroupComponent,
+    alignSelectedComponents,
     bringForward,
     sendBackward,
     openAssetPicker,
@@ -67,6 +78,7 @@ export default function PropertiesPanel() {
     placeholders,
     setIsPlaceholderModalOpen,
     setIsSaveComponentModalOpen,
+    setIsTextFormatterOpen,
   } = useTemplateBuilderStore();
 
   const groupedFields = useMemo(() => {
@@ -87,7 +99,12 @@ export default function PropertiesPanel() {
   }, [placeholders]);
 
   const currentPage = pages[currentPageIndex];
-  const selectedComp = currentPage?.components.find((c: TemplateComponentData) => c.id === selectedComponentId);
+  const topSelectedComp = currentPage?.components.find((c: TemplateComponentData) => c.id === selectedComponentId);
+  const isEditingGroupChild = topSelectedComp?.type === "group" && Boolean(editingGroupChildId);
+  const activeGroupChild = isEditingGroupChild
+    ? (topSelectedComp?.properties?.children || []).find((c: TemplateComponentData) => c.id === editingGroupChildId)
+    : undefined;
+  const selectedComp = activeGroupChild || topSelectedComp;
   const selectedDataBinding = selectedComp?.dataBinding;
 
   const calcCapacity = useMemo(() => {
@@ -117,6 +134,179 @@ export default function PropertiesPanel() {
         <div className="mt-8 flex items-center justify-center [writing-mode:vertical-lr] text-xs font-semibold text-slate-400 tracking-wider uppercase rotate-180">
           Inspector & Layers ({currentPage?.components.length || 0})
         </div>
+      </aside>
+    );
+  }
+
+  // Multi-selection view (when 2+ components are selected)
+  if (selectedComponentIds.length >= 2) {
+    const selectedItems = (currentPage?.components || []).filter((c: TemplateComponentData) =>
+      selectedComponentIds.includes(c.id)
+    );
+
+    return (
+      <aside className="w-80 border-l border-slate-200 bg-white p-4 h-[calc(100vh-64px)] overflow-y-auto select-none space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+          <button
+            type="button"
+            onClick={() => selectComponent(null)}
+            className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-800 font-medium py-1 px-1.5 rounded hover:bg-blue-50 transition-colors"
+          >
+            <FiArrowLeft className="w-3.5 h-3.5" />
+            <span>Clear Selection</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsRightCollapsed(true)}
+            className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+          >
+            <FiChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <FiLayers className="w-4 h-4 text-indigo-600" />
+              <h3 className="text-xs font-bold text-indigo-950">
+                {selectedItems.length} Elements Selected
+              </h3>
+            </div>
+            <span className="text-[10px] font-semibold bg-indigo-600 text-white px-2 py-0.5 rounded-full">
+              Multi-Select
+            </span>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-semibold text-indigo-900 mb-1">
+              Group Name (Optional)
+            </label>
+            <input
+              type="text"
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              placeholder="e.g. Hospital Header Block"
+              className="w-full rounded-md border border-indigo-200 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                groupSelectedComponents(newGroupName);
+                setNewGroupName("");
+              }}
+              className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 transition-colors"
+            >
+              <FiLayers className="w-3.5 h-3.5" />
+              <span>Group Elements (Ctrl+G)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsSaveComponentModalOpen(true)}
+              className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors"
+            >
+              <FiSave className="w-3.5 h-3.5" />
+              <span>Save Selection to Library</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Align Multi-Selected Items */}
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            Align Selected Elements
+          </h4>
+          <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+            {[
+              { id: "left", label: "Align Left" },
+              { id: "center", label: "Center H" },
+              { id: "right", label: "Align Right" },
+              { id: "top", label: "Align Top" },
+              { id: "middle", label: "Middle V" },
+              { id: "bottom", label: "Align Bottom" },
+            ].map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => alignSelectedComponents(a.id as any)}
+                className="rounded border border-slate-300 bg-white py-1 text-[10px] font-medium text-slate-700 hover:bg-blue-50 hover:border-blue-300"
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Page Components Checkboxes (keep checking/unchecking any items) */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Page Components ({currentPage?.components.length || 0})
+            </h4>
+            <span className="text-[10px] text-indigo-600 font-semibold">
+              {selectedItems.length} selected
+            </span>
+          </div>
+          <div className="space-y-1 max-h-60 overflow-y-auto pr-1">
+            {(currentPage?.components || []).map((item, idx) => {
+              const isChecked = selectedComponentIds.includes(item.id);
+              return (
+                <div
+                  key={item.id || idx}
+                  className={`flex items-center justify-between rounded border px-2 py-1.5 text-xs ${
+                    isChecked
+                      ? "border-indigo-400 bg-indigo-50/70"
+                      : "border-slate-200 bg-slate-50"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0 flex-1 pr-2">
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleSelectComponent(item.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="rounded text-indigo-600 h-3.5 w-3.5 shrink-0 cursor-pointer"
+                      title="Toggle selection"
+                    />
+                    <span className="truncate font-medium text-slate-700">
+                      {item.name || `${item.type} #${idx + 1}`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => selectComponent(item.id)}
+                      className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-white transition-colors"
+                      title="Edit Properties"
+                    >
+                      <FiEdit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteComponent(item.id)}
+                      className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-white transition-colors"
+                      title="Delete"
+                    >
+                      <FiTrash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={deleteSelectedComponents}
+          className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 py-2 text-xs font-semibold text-red-600 hover:bg-red-100 transition-colors"
+        >
+          <FiTrash2 className="w-3.5 h-3.5" />
+          <span>Delete Selected ({selectedItems.length})</span>
+        </button>
       </aside>
     );
   }
@@ -208,7 +398,7 @@ export default function PropertiesPanel() {
               <h3 className="text-xs font-bold text-slate-700">
                 Page Components ({currentPage?.components.length || 0})
               </h3>
-              <span className="text-[10px] text-slate-400">Click to edit</span>
+              <span className="text-[10px] text-slate-400">Use icons to edit</span>
             </div>
 
             {(!currentPage?.components || currentPage.components.length === 0) ? (
@@ -227,23 +417,33 @@ export default function PropertiesPanel() {
                     rectangle: <FiSquare className="w-3.5 h-3.5 text-amber-600" />,
                     circle: <FiSquare className="w-3.5 h-3.5 text-emerald-600" />,
                     signature: <FiPenTool className="w-3.5 h-3.5 text-slate-700" />,
+                    group: <FiLayers className="w-3.5 h-3.5 text-indigo-600" />,
                     composite: <FiLayers className="w-3.5 h-3.5 text-teal-600" />,
                   };
                   const icon = typeIcons[comp.type] || <FiType className="w-3.5 h-3.5 text-slate-500" />;
+                  const isCheckedInList = selectedComponentIds.includes(comp.id);
 
                   return (
                     <div
                       key={comp.id || idx}
-                      className="group flex items-center justify-between p-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 transition-all text-xs"
+                      className={`group flex items-center justify-between p-2 rounded-lg border transition-all text-xs ${
+                        isCheckedInList
+                          ? "border-indigo-400 bg-indigo-50/70"
+                          : "border-slate-200 bg-slate-50 hover:border-blue-300"
+                      }`}
                     >
-                      <div
-                        className="flex-1 min-w-0 cursor-pointer pr-2"
-                        onClick={() => selectComponent(comp.id)}
-                        title="Click to edit component"
-                      >
+                      <input
+                        type="checkbox"
+                        checked={isCheckedInList}
+                        onChange={() => toggleSelectComponent(comp.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        className="mr-2 rounded text-indigo-600 h-3.5 w-3.5 shrink-0 cursor-pointer"
+                        title="Multi-select to Group or Align"
+                      />
+                      <div className="flex-1 min-w-0 pr-2">
                         <div className="flex items-center gap-2">
                           <span className="flex-shrink-0">{icon}</span>
-                          <span className="font-medium text-slate-700 group-hover:text-blue-700 truncate block">
+                          <span className="font-medium text-slate-700 truncate block">
                             {comp.name || `${comp.type} #${idx + 1}`}
                           </span>
                         </div>
@@ -262,7 +462,10 @@ export default function PropertiesPanel() {
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => selectComponent(comp.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectComponent(comp.id);
+                          }}
                           className="p-1.5 rounded text-slate-400 hover:text-blue-600 hover:bg-white transition-colors"
                           title="Edit Properties"
                         >
@@ -270,7 +473,10 @@ export default function PropertiesPanel() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => duplicateComponent(comp.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            duplicateComponent(comp.id);
+                          }}
                           className="p-1.5 rounded text-slate-400 hover:text-indigo-600 hover:bg-white transition-colors"
                           title="Duplicate"
                         >
@@ -278,7 +484,10 @@ export default function PropertiesPanel() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => deleteComponent(comp.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteComponent(comp.id);
+                          }}
                           className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-white transition-colors"
                           title="Delete"
                         >
@@ -301,18 +510,26 @@ export default function PropertiesPanel() {
     );
   }
 
-  // Component is selected: show full inspector
+  // Component is selected: show full inspector (supports top-level OR editing a child inside a group)
   const { type, position, dimensions, properties = {} } = selectedComp;
   const dataBinding = selectedComp.dataBinding || { isDynamic: false, field: "", fallback: "" };
 
+  const applyUpdate = (updates: Partial<TemplateComponentData>) => {
+    if (isEditingGroupChild && topSelectedComp && editingGroupChildId) {
+      updateGroupChild(topSelectedComp.id, editingGroupChildId, updates);
+    } else {
+      updateComponent(selectedComp.id, updates);
+    }
+  };
+
   const handlePropChange = (key: string, val: any) => {
-    updateComponent(selectedComp.id, {
+    applyUpdate({
       properties: { ...properties, [key]: val },
     });
   };
 
   const handleBindingChange = (key: string, val: any) => {
-    updateComponent(selectedComp.id, {
+    applyUpdate({
       dataBinding: { ...dataBinding, [key]: val },
     });
   };
@@ -321,15 +538,26 @@ export default function PropertiesPanel() {
     <aside className="w-80 border-l border-slate-200 bg-white p-4 h-[calc(100vh-64px)] overflow-y-auto select-none space-y-5">
       {/* Top back button and collapse button */}
       <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-        <button
-          type="button"
-          onClick={() => selectComponent(null)}
-          className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-800 font-medium py-1 px-1.5 rounded hover:bg-blue-50 transition-colors"
-          title="Return to Page Components list"
-        >
-          <FiArrowLeft className="w-3.5 h-3.5" />
-          <span>All Page Components</span>
-        </button>
+        {isEditingGroupChild && topSelectedComp ? (
+          <button
+            type="button"
+            onClick={() => setEditingGroupChildId(null)}
+            className="flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800 font-semibold py-1 px-1.5 rounded hover:bg-indigo-50 transition-colors"
+          >
+            <FiArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Group ({topSelectedComp.name || "Group"})</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => selectComponent(null)}
+            className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-800 font-medium py-1 px-1.5 rounded hover:bg-blue-50 transition-colors"
+            title="Return to Page Components list"
+          >
+            <FiArrowLeft className="w-3.5 h-3.5" />
+            <span>All Page Components</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setIsRightCollapsed(true)}
@@ -341,47 +569,99 @@ export default function PropertiesPanel() {
       </div>
 
       {/* Header & Quick Actions */}
-      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-        <div>
+      <div className="space-y-2 border-b border-slate-100 pb-3">
+        <div className="flex items-center justify-between">
           <span className="inline-block rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-700">
-            {type}
+            {isEditingGroupChild ? `Child: ${type}` : type}
           </span>
-          <h2 className="text-xs font-bold text-slate-800 mt-1">
-            {selectedComp.name || `${type} component`}
-          </h2>
+
+          {!isEditingGroupChild && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setIsSaveComponentModalOpen(true)}
+                className="flex items-center gap-1.5 rounded bg-indigo-50 border border-indigo-200 px-2 py-1 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors"
+                title="Save component to reusable library"
+              >
+                <FiSave className="w-3 h-3" />
+                <span>Save to Library</span>
+              </button>
+              <button
+                onClick={() => duplicateComponent(selectedComp.id)}
+                className="rounded p-1 text-slate-500 hover:bg-slate-100 transition-colors"
+                title="Duplicate"
+              >
+                <FiCopy className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => deleteComponent(selectedComp.id)}
+                className="rounded p-1 text-red-500 hover:bg-red-50 transition-colors"
+                title="Delete"
+              >
+                <FiTrash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
 
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setIsSaveComponentModalOpen(true)}
-            className="flex items-center gap-1.5 rounded bg-indigo-50 border border-indigo-200 px-2 py-1 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors"
-            title="Save component to reusable library"
-          >
-            <FiSave className="w-3 h-3" />
-            <span>Save to Library</span>
-          </button>
-          <button
-            onClick={() => duplicateComponent(selectedComp.id)}
-            className="rounded p-1 text-slate-500 hover:bg-slate-100 transition-colors"
-            title="Duplicate"
-          >
-            <FiCopy className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={() => deleteComponent(selectedComp.id)}
-            className="rounded p-1 text-red-500 hover:bg-red-50 transition-colors"
-            title="Delete"
-          >
-            <FiTrash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        <input
+          type="text"
+          value={selectedComp.name || ""}
+          onChange={(e) => applyUpdate({ name: e.target.value })}
+          placeholder={`${type} component name...`}
+          className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-bold text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+        />
       </div>
+
+      {/* Group Management Box */}
+      {type === "group" && !isEditingGroupChild && (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+              <FiLayers className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Grouped Component ({(properties.children || []).length} items)</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => ungroupComponent(selectedComp.id)}
+              className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800 hover:bg-amber-100 transition-colors"
+              title="Break group back into separate canvas items (Ctrl+Shift+G)"
+            >
+              Ungroup
+            </button>
+          </div>
+
+          <div className="space-y-1 max-h-44 overflow-y-auto">
+            {(properties.children || []).map((child: TemplateComponentData, cIdx: number) => (
+              <div
+                key={child.id || cIdx}
+                className="flex items-center justify-between rounded border border-indigo-200/80 bg-white px-2.5 py-1.5 text-xs"
+              >
+                <div className="min-w-0 flex-1 pr-2">
+                  <div className="font-semibold text-slate-800 truncate">
+                    {child.name || `${child.type} #${cIdx + 1}`}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {child.type} • {Math.round(child.dimensions?.width || 0)}×{Math.round(child.dimensions?.height || 0)} mm
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingGroupChildId(child.id)}
+                  className="rounded bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 shrink-0"
+                >
+                  Edit
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 1. Geometry (Position & Dimensions in mm) */}
       <div>
         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-          Position & Size (mm)
+          {isEditingGroupChild ? "Relative Position & Size (mm)" : "Position & Size (mm)"}
         </h3>
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div>
@@ -389,10 +669,10 @@ export default function PropertiesPanel() {
             <div className="flex items-center rounded border border-slate-300 px-2 py-1">
               <input
                 type="number"
-                step="1"
-                value={Math.round(position.x)}
+                step="0.5"
+                value={Math.round(position.x * 10) / 10}
                 onChange={(e) =>
-                  updateComponent(selectedComp.id, {
+                  applyUpdate({
                     position: { ...position, x: parseFloat(e.target.value) || 0 },
                   })
                 }
@@ -406,10 +686,10 @@ export default function PropertiesPanel() {
             <div className="flex items-center rounded border border-slate-300 px-2 py-1">
               <input
                 type="number"
-                step="1"
-                value={Math.round(position.y)}
+                step="0.5"
+                value={Math.round(position.y * 10) / 10}
                 onChange={(e) =>
-                  updateComponent(selectedComp.id, {
+                  applyUpdate({
                     position: { ...position, y: parseFloat(e.target.value) || 0 },
                   })
                 }
@@ -423,11 +703,11 @@ export default function PropertiesPanel() {
             <div className="flex items-center rounded border border-slate-300 px-2 py-1">
               <input
                 type="number"
-                step="1"
-                value={Math.round(dimensions.width)}
+                step="0.5"
+                value={Math.round(dimensions.width * 10) / 10}
                 onChange={(e) =>
-                  updateComponent(selectedComp.id, {
-                    dimensions: { ...dimensions, width: parseFloat(e.target.value) || 10 },
+                  applyUpdate({
+                    dimensions: { ...dimensions, width: Math.max(1, parseFloat(e.target.value) || 10) },
                   })
                 }
                 className="w-full focus:outline-none"
@@ -440,11 +720,11 @@ export default function PropertiesPanel() {
             <div className="flex items-center rounded border border-slate-300 px-2 py-1">
               <input
                 type="number"
-                step="1"
-                value={Math.round(dimensions.height)}
+                step="0.5"
+                value={Math.round(dimensions.height * 10) / 10}
                 onChange={(e) =>
-                  updateComponent(selectedComp.id, {
-                    dimensions: { ...dimensions, height: parseFloat(e.target.value) || 10 },
+                  applyUpdate({
+                    dimensions: { ...dimensions, height: Math.max(1, parseFloat(e.target.value) || 10) },
                   })
                 }
                 className="w-full focus:outline-none"
@@ -467,7 +747,7 @@ export default function PropertiesPanel() {
               key={preset.label}
               type="button"
               onClick={() =>
-                updateComponent(selectedComp.id, {
+                applyUpdate({
                   dimensions: { ...dimensions, width: preset.w },
                 })
               }
@@ -639,7 +919,8 @@ export default function PropertiesPanel() {
         )}
       </div>
 
-      {/* Universal Border Controls (For All Elements) */}
+      {/* Universal Border Controls (For Non-Table Elements) */}
+      {type !== "table" && (
       <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
         <div className="flex items-center justify-between">
           <label className="flex items-center gap-2 cursor-pointer">
@@ -648,12 +929,12 @@ export default function PropertiesPanel() {
               checked={
                 properties.showBorder !== false &&
                 properties.borderStyle !== "none" &&
-                (properties.borderWidth ?? (type === "rectangle" || type === "table" ? 1 : 0)) > 0
+                (properties.borderWidth ?? (type === "rectangle" ? 1 : 0)) > 0
               }
               onChange={(e) => {
                 const show = e.target.checked;
                 if (show) {
-                  updateComponent(selectedComp.id, {
+                  applyUpdate({
                     properties: {
                       ...properties,
                       showBorder: true,
@@ -669,7 +950,7 @@ export default function PropertiesPanel() {
                     },
                   });
                 } else {
-                  updateComponent(selectedComp.id, {
+                  applyUpdate({
                     properties: {
                       ...properties,
                       showBorder: false,
@@ -687,7 +968,7 @@ export default function PropertiesPanel() {
           <span className="text-[10px] font-semibold text-slate-500 uppercase">
             {properties.showBorder !== false &&
             properties.borderStyle !== "none" &&
-            (properties.borderWidth ?? (type === "rectangle" || type === "table" ? 1 : 0)) > 0
+            (properties.borderWidth ?? (type === "rectangle" ? 1 : 0)) > 0
               ? "Visible"
               : "No Border"}
           </span>
@@ -695,7 +976,7 @@ export default function PropertiesPanel() {
 
         {properties.showBorder !== false &&
           properties.borderStyle !== "none" &&
-          (properties.borderWidth ?? (type === "rectangle" || type === "table" ? 1 : 0)) > 0 && (
+          (properties.borderWidth ?? (type === "rectangle" ? 1 : 0)) > 0 && (
             <div className="space-y-2 pt-1 border-t border-slate-200/60">
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
@@ -764,6 +1045,7 @@ export default function PropertiesPanel() {
             </div>
           )}
       </div>
+      )}
 
       {/* 4. Type-Specific Style Inspector */}
       <div>
@@ -774,13 +1056,56 @@ export default function PropertiesPanel() {
         {/* TEXT SPECIFIC */}
         {type === "text" && (
           <div className="space-y-3 text-xs">
+            {/* Separate Word-Style Rich Text Formatter Launcher */}
+            {!dataBinding.isDynamic && (
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-2.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-indigo-950">
+                    Multi-Color &amp; Size Formatting
+                  </span>
+                  {Array.isArray(properties.richRuns) && properties.richRuns.length > 0 && (
+                    <span className="text-[9px] font-semibold bg-indigo-600 text-white px-1.5 py-0.5 rounded">
+                      Rich ({properties.richRuns.length})
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsTextFormatterOpen(true)}
+                  className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 transition-colors"
+                >
+                  <FiType className="w-3.5 h-3.5" />
+                  <span>Open Word-Style Text Formatter</span>
+                </button>
+
+                {Array.isArray(properties.richRuns) && properties.richRuns.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handlePropChange("richRuns", undefined)}
+                    className="w-full text-center text-[10px] font-medium text-indigo-700 hover:text-red-600 hover:underline"
+                  >
+                    Reset to Plain Single-Style Text
+                  </button>
+                )}
+              </div>
+            )}
+
             {!dataBinding.isDynamic && (
               <div>
-                <label className="text-slate-500 block mb-1">Static Text Content</label>
+                <label className="text-slate-500 block mb-1">Plain Text Content</label>
                 <textarea
                   rows={3}
                   value={properties.content || ""}
-                  onChange={(e) => handlePropChange("content", e.target.value)}
+                  onChange={(e) => {
+                    applyUpdate({
+                      properties: {
+                        ...properties,
+                        content: e.target.value,
+                        richRuns: undefined,
+                      },
+                    });
+                  }}
                   className="w-full rounded border border-slate-300 p-2 focus:border-blue-500 focus:outline-none"
                 />
               </div>
@@ -1057,7 +1382,7 @@ export default function PropertiesPanel() {
                 type="button"
                 onClick={() =>
                   openAssetPicker((asset) => {
-                    updateComponent(selectedComp.id, {
+                    applyUpdate({
                       assetId: asset.id,
                       asset: {
                         id: asset.id,
@@ -1108,15 +1433,28 @@ export default function PropertiesPanel() {
           </div>
         )}
 
-        {/* RECTANGLE SPECIFIC */}
-        {type === "rectangle" && (
+        {/* RECTANGLE / CIRCLE / GROUP SPECIFIC FILL */}
+        {(type === "rectangle" || type === "circle" || type === "group") && (
           <div className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-slate-500 block mb-1">Fill Color</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-slate-500">Fill Color</label>
+                  <button
+                    type="button"
+                    onClick={() => handlePropChange("backgroundColor", "transparent")}
+                    className="text-[10px] text-blue-600 hover:underline"
+                  >
+                    Transparent
+                  </button>
+                </div>
                 <input
                   type="color"
-                  value={properties.backgroundColor || "#f8fafc"}
+                  value={
+                    properties.backgroundColor && properties.backgroundColor !== "transparent"
+                      ? properties.backgroundColor
+                      : "#ffffff"
+                  }
                   onChange={(e) => handlePropChange("backgroundColor", e.target.value)}
                   className="h-7 w-full rounded border border-slate-300 cursor-pointer"
                 />
@@ -1133,36 +1471,27 @@ export default function PropertiesPanel() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-slate-500 block mb-1">Border Width</label>
+                <label className="text-slate-500 block mb-1">Border Width (mm)</label>
                 <input
                   type="number"
-                  value={properties.borderWidth ?? 1}
-                  onChange={(e) => handlePropChange("borderWidth", parseInt(e.target.value) || 0)}
+                  step="0.1"
+                  min="0"
+                  value={properties.borderWidth ?? 0.5}
+                  onChange={(e) => handlePropChange("borderWidth", parseFloat(e.target.value) || 0)}
                   className="w-full rounded border border-slate-300 px-2 py-1"
                 />
               </div>
               <div>
-                <label className="text-slate-500 block mb-1">Radius (px)</label>
+                <label className="text-slate-500 block mb-1">Radius (mm)</label>
                 <input
                   type="number"
+                  step="0.5"
+                  min="0"
                   value={properties.borderRadius ?? 0}
-                  onChange={(e) => handlePropChange("borderRadius", parseInt(e.target.value) || 0)}
+                  onChange={(e) => handlePropChange("borderRadius", parseFloat(e.target.value) || 0)}
                   className="w-full rounded border border-slate-300 px-2 py-1"
                 />
               </div>
-            </div>
-            <div>
-              <label className="text-slate-500 block mb-1">Border Style</label>
-              <select
-                value={properties.borderStyle || "solid"}
-                onChange={(e) => handlePropChange("borderStyle", e.target.value)}
-                className="w-full rounded border border-slate-300 px-2 py-1 bg-white"
-              >
-                <option value="solid">Solid</option>
-                <option value="dashed">Dashed</option>
-                <option value="dotted">Dotted</option>
-                <option value="none">None</option>
-              </select>
             </div>
           </div>
         )}
@@ -1181,11 +1510,13 @@ export default function PropertiesPanel() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-slate-500 block mb-1">Line Thickness</label>
+                <label className="text-slate-500 block mb-1">Line Thickness (mm)</label>
                 <input
                   type="number"
-                  value={properties.strokeWidth || 1}
-                  onChange={(e) => handlePropChange("strokeWidth", parseInt(e.target.value) || 1)}
+                  step="0.2"
+                  min="0.2"
+                  value={properties.strokeWidth || 0.5}
+                  onChange={(e) => handlePropChange("strokeWidth", parseFloat(e.target.value) || 0.5)}
                   className="w-full rounded border border-slate-300 px-2 py-1"
                 />
               </div>
@@ -1331,70 +1662,176 @@ export default function PropertiesPanel() {
                 </label>
               </div>
 
-              {/* Table Borders & Corners */}
-              <div className="space-y-2.5">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Border & Styling
-                </h4>
+              {/* Table Outer Border & Separate Inner Grid Lines */}
+              <div className="space-y-3">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-2">
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Main Outer Table Border
+                  </h4>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-slate-500 block mb-0.5">Border Style</label>
-                    <select
-                      value={properties.borderStyle || "solid"}
-                      onChange={(e) => handlePropChange("borderStyle", e.target.value)}
-                      className="w-full rounded border border-slate-300 bg-white px-2 py-1"
-                    >
-                      <option value="solid">Solid</option>
-                      <option value="dashed">Dashed</option>
-                      <option value="dotted">Dotted</option>
-                      <option value="double">Double</option>
-                      <option value="none">None</option>
-                    </select>
-                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-slate-500 block mb-0.5 text-[10px]">Outer Style</label>
+                      <select
+                        value={properties.borderStyle || "solid"}
+                        onChange={(e) => handlePropChange("borderStyle", e.target.value)}
+                        className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                      >
+                        <option value="solid">Solid</option>
+                        <option value="dashed">Dashed</option>
+                        <option value="dotted">Dotted</option>
+                        <option value="double">Double</option>
+                        <option value="none">None</option>
+                      </select>
+                    </div>
 
-                  <div>
-                    <label className="text-slate-500 block mb-0.5">Width (mm)</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      value={properties.borderWidth ?? 0.5}
-                      onChange={(e) => handlePropChange("borderWidth", parseFloat(e.target.value) || 0)}
-                      className="w-full rounded border border-slate-300 px-2 py-1"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-slate-500 block mb-0.5">Border Color</label>
-                    <div className="flex items-center gap-1.5">
+                    <div>
+                      <label className="text-slate-500 block mb-0.5 text-[10px]">Width (mm)</label>
                       <input
-                        type="color"
-                        value={properties.borderColor || "#94a3b8"}
-                        onChange={(e) => handlePropChange("borderColor", e.target.value)}
-                        className="h-7 w-7 rounded border border-slate-300 cursor-pointer"
-                      />
-                      <input
-                        type="text"
-                        value={properties.borderColor || "#94a3b8"}
-                        onChange={(e) => handlePropChange("borderColor", e.target.value)}
-                        className="w-full rounded border border-slate-300 px-1 py-1 text-[11px]"
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        value={properties.borderWidth ?? 0.5}
+                        onChange={(e) => handlePropChange("borderWidth", parseFloat(e.target.value) || 0)}
+                        className="w-full rounded border border-slate-300 bg-white px-2 py-1"
                       />
                     </div>
                   </div>
 
-                  <div>
-                    <label className="text-slate-500 block mb-0.5">Radius (mm)</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      value={properties.borderRadius ?? 2}
-                      onChange={(e) => handlePropChange("borderRadius", parseFloat(e.target.value) || 0)}
-                      className="w-full rounded border border-slate-300 px-2 py-1"
-                    />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-slate-500 block mb-0.5 text-[10px]">Outer Border Color</label>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="color"
+                          value={properties.borderColor || "#94a3b8"}
+                          onChange={(e) => handlePropChange("borderColor", e.target.value)}
+                          className="h-6 w-6 rounded border border-slate-300 cursor-pointer"
+                        />
+                        <input
+                          type="text"
+                          value={properties.borderColor || "#94a3b8"}
+                          onChange={(e) => handlePropChange("borderColor", e.target.value)}
+                          className="w-full rounded border border-slate-300 bg-white px-1 py-0.5 text-[10px]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-slate-500 block mb-0.5 text-[10px]">Radius (mm)</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        value={properties.borderRadius ?? 2}
+                        onChange={(e) => handlePropChange("borderRadius", parseFloat(e.target.value) || 0)}
+                        className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Independent Outer Sides + Side Color */}
+                  <div className="pt-1 border-t border-slate-200">
+                    <label className="text-[10px] font-semibold text-slate-500 block mb-1">
+                      Visible Outer Sides &amp; Per-Side Color
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { key: "borderTop", colorKey: "borderTopColor", label: "Top" },
+                        { key: "borderRight", colorKey: "borderRightColor", label: "Right" },
+                        { key: "borderBottom", colorKey: "borderBottomColor", label: "Bottom" },
+                        { key: "borderLeft", colorKey: "borderLeftColor", label: "Left" },
+                      ].map((side) => {
+                        const isOn = properties[side.key] !== false;
+                        return (
+                          <div
+                            key={side.key}
+                            className="flex items-center justify-between rounded border border-slate-200 bg-white px-1.5 py-1"
+                          >
+                            <label className="flex items-center gap-1 cursor-pointer text-[11px] font-medium text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={isOn}
+                                onChange={(e) => handlePropChange(side.key, e.target.checked)}
+                                className="rounded text-blue-600 h-3 w-3"
+                              />
+                              <span>{side.label}</span>
+                            </label>
+                            {isOn && (
+                              <input
+                                type="color"
+                                value={properties[side.colorKey] || properties.borderColor || "#94a3b8"}
+                                onChange={(e) => handlePropChange(side.colorKey, e.target.value)}
+                                className="h-4 w-4 rounded border border-slate-300 cursor-pointer"
+                                title={`${side.label} outer border color`}
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Separate Inner Grid Lines Styling */}
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-2.5 space-y-2">
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-900">
+                    Inner Grid Lines (Independent)
+                  </h4>
+
+                  <div className="flex items-center gap-3 text-[11px]">
+                    <label className="flex items-center gap-1 cursor-pointer font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={properties.cellBorderHorizontal !== false}
+                        onChange={(e) => handlePropChange("cellBorderHorizontal", e.target.checked)}
+                        className="rounded text-emerald-600 h-3.5 w-3.5"
+                      />
+                      <span>Horizontal</span>
+                    </label>
+                    <label className="flex items-center gap-1 cursor-pointer font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={properties.cellBorderVertical !== false}
+                        onChange={(e) => handlePropChange("cellBorderVertical", e.target.checked)}
+                        className="rounded text-emerald-600 h-3.5 w-3.5"
+                      />
+                      <span>Vertical</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-slate-500 block mb-0.5 text-[10px]">Grid Color</label>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="color"
+                          value={properties.gridColor || properties.borderColor || "#cbd5e1"}
+                          onChange={(e) => handlePropChange("gridColor", e.target.value)}
+                          className="h-6 w-6 rounded border border-slate-300 cursor-pointer"
+                        />
+                        <input
+                          type="text"
+                          value={properties.gridColor || properties.borderColor || "#cbd5e1"}
+                          onChange={(e) => handlePropChange("gridColor", e.target.value)}
+                          className="w-full rounded border border-slate-300 bg-white px-1 py-0.5 text-[10px]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-slate-500 block mb-0.5 text-[10px]">Grid Style</label>
+                      <select
+                        value={properties.gridStyle || properties.borderStyle || "solid"}
+                        onChange={(e) => handlePropChange("gridStyle", e.target.value)}
+                        className="w-full rounded border border-slate-300 bg-white px-1.5 py-1 text-xs"
+                      >
+                        <option value="solid">Solid</option>
+                        <option value="dashed">Dashed</option>
+                        <option value="dotted">Dotted</option>
+                        <option value="none">None</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1433,7 +1870,13 @@ export default function PropertiesPanel() {
                             }`}
                             title={`Row ${rIdx + 1}, Col ${cIdx + 1}: ${c.content || (c.type === "image" ? "[Image]" : "")}`}
                           >
-                            {c.type === "image" ? "🖼️" : c.content ? c.content.slice(0, 5) : "—"}
+                            {c.type === "image" ? (
+                              <FiImage className="w-3 h-3 mx-auto" />
+                            ) : c.content ? (
+                              c.content.slice(0, 5)
+                            ) : (
+                              "—"
+                            )}
                           </button>
                         );
                       })
@@ -1616,7 +2059,7 @@ export default function PropertiesPanel() {
           onClose={() => setIsTableModalOpen(false)}
           properties={properties}
           onSave={(updatedProps) =>
-            updateComponent(selectedComp.id, {
+            applyUpdate({
               properties: { ...properties, ...updatedProps },
             })
           }

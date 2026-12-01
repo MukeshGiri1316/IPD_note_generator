@@ -15,6 +15,8 @@ import {
   FiUploadCloud,
   FiArrowLeft,
   FiGrid,
+  FiType,
+  FiLayers,
 } from "react-icons/fi";
 
 export default function EditorHeader() {
@@ -37,10 +39,25 @@ export default function EditorHeader() {
     gridSnap,
     setGridSnap,
     pages,
+    currentPageIndex,
+    selectedComponentId,
+    selectedComponentIds,
+    editingGroupChildId,
     placeholders,
     setIsPreviewOpen,
     setIsPlaceholderModalOpen,
+    setIsTextFormatterOpen,
+    groupSelectedComponents,
+    ungroupComponent,
   } = useTemplateBuilderStore();
+
+  const currentPage = pages[currentPageIndex];
+  const selectedComp = currentPage?.components.find((c) => c.id === selectedComponentId);
+  const activeGroupChild =
+    selectedComp?.type === "group" && editingGroupChildId
+      ? (selectedComp.properties?.children || []).find((c: any) => c.id === editingGroupChildId)
+      : null;
+  const isTextSelected = (activeGroupChild?.type || selectedComp?.type) === "text";
 
   const [isSaving, setIsSaving] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
@@ -236,6 +253,48 @@ export default function EditorHeader() {
           <FiGrid className="w-3.5 h-3.5" />
           <span>Snap</span>
         </button>
+
+        {isTextSelected && (
+          <>
+            <div className="h-5 w-px bg-slate-200 mx-1" />
+            <button
+              onClick={() => setIsTextFormatterOpen(true)}
+              className="flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors"
+              title="Open separate Word-Style Text Formatter (Multi-color & multi-size)"
+            >
+              <FiType className="w-3.5 h-3.5" />
+              <span>Format Text</span>
+            </button>
+          </>
+        )}
+
+        {selectedComponentIds.length >= 2 && (
+          <>
+            <div className="h-5 w-px bg-slate-200 mx-1" />
+            <button
+              onClick={() => groupSelectedComponents()}
+              className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors"
+              title="Group selected components (Ctrl+G)"
+            >
+              <FiLayers className="w-3.5 h-3.5" />
+              <span>Group ({selectedComponentIds.length})</span>
+            </button>
+          </>
+        )}
+
+        {selectedComp?.type === "group" && selectedComponentIds.length <= 1 && (
+          <>
+            <div className="h-5 w-px bg-slate-200 mx-1" />
+            <button
+              onClick={() => ungroupComponent(selectedComp.id)}
+              className="flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-100 transition-colors"
+              title="Ungroup components (Ctrl+Shift+G)"
+            >
+              <FiLayers className="w-3.5 h-3.5" />
+              <span>Ungroup</span>
+            </button>
+          </>
+        )}
       </div>
 
       {/* Right: Actions (Preview, Save Draft, Publish) */}

@@ -139,20 +139,22 @@ export default function PreviewModal() {
         </div>
 
         {/* Preview Frame */}
-        <div className="flex-1 overflow-auto bg-slate-200 p-6 flex justify-center">
+        <div className="flex-1 overflow-auto bg-slate-200 p-6">
           {loading ? (
-            <div className="flex items-center justify-center text-sm font-medium text-slate-500">
+            <div className="flex h-full items-center justify-center text-sm font-medium text-slate-500">
               Rendering preview with patient data...
             </div>
           ) : (
-            <iframe
-              srcDoc={previewHtml}
-              title="Template Document Preview"
-              className="w-[210mm] min-h-[297mm] bg-white shadow-xl border border-slate-300"
-              style={{
-                boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.2)",
-              }}
-            />
+            <div className="mx-auto w-[calc(210mm+20px)]">
+              <iframe
+                srcDoc={previewHtml}
+                title="Template Document Preview"
+                className="w-[calc(210mm+20px)] min-h-[305mm] bg-white shadow-xl border border-slate-300 block"
+                style={{
+                  boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.2)",
+                }}
+              />
+            </div>
           )}
         </div>
       </div>

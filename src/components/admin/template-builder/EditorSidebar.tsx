@@ -253,7 +253,7 @@ const QUICK_DYNAMIC_FIELDS = [
 ];
 
 export default function EditorSidebar() {
-  const { addComponent, addCompositeComponent } = useTemplateBuilderStore();
+  const { addComponent, addCompositeComponent, isSaveComponentModalOpen } = useTemplateBuilderStore();
 
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<"elements" | "hospital_blocks">("elements");
@@ -280,8 +280,10 @@ export default function EditorSidebar() {
   };
 
   useEffect(() => {
-    fetchBlocks();
-  }, [activeTab]);
+    if (!isSaveComponentModalOpen) {
+      fetchBlocks();
+    }
+  }, [activeTab, isSaveComponentModalOpen]);
 
   const normalizeCat = (cat: string) => {
     const c = (cat || "").toLowerCase().trim();
@@ -349,7 +351,7 @@ export default function EditorSidebar() {
           className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors mb-4"
           title="Expand Sidebar"
         >
-          ▶
+          <FiChevronRight className="w-4 h-4" />
         </button>
 
         <div className="flex flex-col gap-3">
@@ -592,7 +594,11 @@ export default function EditorSidebar() {
                   </p>
 
                   <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400 pt-1.5 border-t border-slate-50">
-                    <span className="capitalize font-mono">{block.component?.type || "block"}</span>
+                    <span className="capitalize font-mono">
+                      {block.component?.type === "group"
+                        ? `group (${block.component?.properties?.children?.length || 0})`
+                        : block.component?.type || "block"}
+                    </span>
                     <span className="font-semibold text-blue-600 group-hover:underline">
                       + Add to Canvas
                     </span>

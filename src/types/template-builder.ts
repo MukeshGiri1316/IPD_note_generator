@@ -13,7 +13,8 @@ export type ComponentType =
   | "table"
   | "signature"
   | "checkbox"
-  | "ruled-lines";
+  | "ruled-lines"
+  | "group";
 
 export interface ComponentPosition {
   x: number; // in mm
@@ -34,10 +35,22 @@ export interface DataBindingConfig {
   maxWords?: number; // Word limit for AI generated or dynamic content
 }
 
+export interface RichTextRun {
+  text: string;
+  color?: string;
+  fontSize?: number; // in px (matches TextProperties.fontSize on canvas)
+  fontWeight?: "normal" | "bold";
+  fontStyle?: "normal" | "italic";
+  textDecoration?: "none" | "underline" | "line-through";
+  fontFamily?: string;
+  backgroundColor?: string;
+}
+
 export interface TextProperties {
   text?: string;
+  richRuns?: RichTextRun[];
   fontFamily?: string;
-  fontSize?: number; // in pt
+  fontSize?: number; // in pt/px
   fontWeight?: "normal" | "bold" | "500" | "600" | "700";
   fontStyle?: "normal" | "italic";
   textDecoration?: "none" | "underline";
@@ -116,10 +129,26 @@ export interface TableProperties {
   rows?: (string | TableCell)[][];
   headerBg?: string;
   headerColor?: string;
+  // Main outer border configuration
   borderColor?: string;
   borderWidth?: number; // in mm
   borderStyle?: "solid" | "dashed" | "dotted" | "double" | "none";
   borderRadius?: number; // in mm
+  borderTop?: boolean;
+  borderRight?: boolean;
+  borderBottom?: boolean;
+  borderLeft?: boolean;
+  borderTopColor?: string;
+  borderRightColor?: string;
+  borderBottomColor?: string;
+  borderLeftColor?: string;
+  // Separate inner grid line colors & styling
+  gridColor?: string;
+  gridHorizontalColor?: string;
+  gridVerticalColor?: string;
+  gridWidth?: number; // in mm
+  gridStyle?: "solid" | "dashed" | "dotted" | "double" | "none";
+  headerBorderColor?: string;
   colWidths?: number[]; // percentages or mm
   cellPadding?: number;
   isDynamicRows?: boolean;
@@ -127,6 +156,16 @@ export interface TableProperties {
   cellBorderHorizontal?: boolean;
   cellBorderVertical?: boolean;
   stripedRows?: boolean;
+}
+
+export interface GroupProperties {
+  children?: BuilderComponent[];
+  backgroundColor?: string;
+  borderColor?: string;
+  borderWidth?: number;
+  borderStyle?: "solid" | "dashed" | "dotted" | "double" | "none";
+  borderRadius?: number;
+  showBorder?: boolean;
 }
 
 export interface SignatureProperties {
@@ -143,7 +182,8 @@ export type ComponentProperties = TextProperties &
   TableProperties &
   SignatureProperties &
   RuledLinesProperties &
-  CheckboxProperties & {
+  CheckboxProperties &
+  GroupProperties & {
     content?: string;
     label?: string;
     strokeColor?: string;

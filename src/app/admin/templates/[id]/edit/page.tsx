@@ -11,6 +11,7 @@ import AssetLibraryModal from "@/components/admin/template-builder/AssetLibraryM
 import PreviewModal from "@/components/admin/template-builder/PreviewModal";
 import SaveComponentModal from "@/components/admin/template-builder/SaveComponentModal";
 import PlaceholdersModal from "@/components/admin/template-builder/PlaceholdersModal";
+import RichTextEditorModal from "@/components/admin/template-builder/RichTextEditorModal";
 
 export default function TemplateEditorPage() {
   const params = useParams();
@@ -115,6 +116,7 @@ export default function TemplateEditorPage() {
       <PreviewModal />
       <SaveComponentModal />
       <PlaceholdersModal />
+      <RichTextEditorModal />
     </div>
   );
 }

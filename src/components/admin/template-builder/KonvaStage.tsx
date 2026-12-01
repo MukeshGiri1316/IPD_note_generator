@@ -1,12 +1,198 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Stage, Layer, Rect, Text as KonvaText, Image as KonvaImage, Line as KonvaLine, Transformer, Group } from "react-konva";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
-import { TemplateComponentData } from "@/types/template-builder";
+import { RichTextRun, TemplateComponentData } from "@/types/template-builder";
 
 const MM_TO_PX = 3.7795275591;
 const PX_TO_MM = 1 / MM_TO_PX;
+
+let measureCtx: CanvasRenderingContext2D | null = null;
+function measureTextWidth(
+  text: string,
+  fontSize: number,
+  fontFamily: string,
+  fontWeight: string,
+  fontStyle: string
+): number {
+  if (typeof document === "undefined") return text.length * fontSize * 0.55;
+  if (!measureCtx) {
+    const canvas = document.createElement("canvas");
+    measureCtx = canvas.getContext("2d");
+  }
+  if (!measureCtx) return text.length * fontSize * 0.55;
+  measureCtx.font = `${fontStyle === "italic" ? "italic " : ""}${fontWeight === "bold" ? "bold " : ""}${fontSize}px ${fontFamily}`;
+  return measureCtx.measureText(text).width;
+}
+
+interface PositionedRunToken {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  fontSize: number;
+  fontFamily: string;
+  fontStyleAttr: string;
+  color: string;
+  textDecoration?: string;
+  backgroundColor?: string;
+}
+
+function RichTextKonva({
+  runs,
+  width,
+  height,
+  align,
+  lineHeightMultiplier,
+  defaults,
+}: {
+  runs: RichTextRun[];
+  width: number;
+  height: number;
+  align: string;
+  lineHeightMultiplier: number;
+  defaults: {
+    fontSize: number;
+    fontFamily: string;
+    fontWeight: string;
+    fontStyle: string;
+    color: string;
+  };
+}) {
+  const positioned = useMemo(() => {
+    interface RawSeg {
+      text: string;
+      width: number;
+      fontSize: number;
+      fontFamily: string;
+      fontWeight: string;
+      fontStyle: string;
+      color: string;
+      textDecoration?: string;
+      backgroundColor?: string;
+    }
+
+    const lines: RawSeg[][] = [[]];
+
+    const pushLine = () => lines.push([]);
+
+    for (const run of runs) {
+      const fontSize = run.fontSize || defaults.fontSize;
+      const fontFamily = run.fontFamily || defaults.fontFamily;
+      const fontWeight = run.fontWeight || defaults.fontWeight;
+      const fontStyle = run.fontStyle || defaults.fontStyle;
+      const color = run.color || defaults.color;
+
+      const subLines = String(run.text || "").split("\n");
+      subLines.forEach((lineStr, lineIdx) => {
+        if (lineIdx > 0) pushLine();
+        if (!lineStr) return;
+
+        // Split into words and whitespace chunks preserving spacing
+        const parts = lineStr.match(/(\S+|\s+)/g) || [];
+        for (const part of parts) {
+          const partW = measureTextWidth(part, fontSize, fontFamily, fontWeight, fontStyle);
+          const curLine = lines[lines.length - 1];
+          const curWidth = curLine.reduce((sum, s) => sum + s.width, 0);
+
+          if (curWidth > 0 && curWidth + partW > width && part.trim().length > 0) {
+            pushLine();
+          }
+
+          lines[lines.length - 1].push({
+            text: part,
+            width: partW,
+            fontSize,
+            fontFamily,
+            fontWeight,
+            fontStyle,
+            color,
+            textDecoration: run.textDecoration,
+            backgroundColor: run.backgroundColor,
+          });
+        }
+      });
+    }
+
+    const result: PositionedRunToken[] = [];
+    let cursorY = 0;
+
+    for (const lineSegs of lines) {
+      const maxFs =
+        lineSegs.length > 0
+          ? Math.max(...lineSegs.map((s) => s.fontSize))
+          : defaults.fontSize;
+      const lineH = maxFs * (lineHeightMultiplier || 1.3);
+      if (cursorY > height + 4) break;
+
+      const totalW = lineSegs.reduce((sum, s) => sum + s.width, 0);
+      let cursorX = 0;
+      if (align === "center") cursorX = Math.max(0, (width - totalW) / 2);
+      else if (align === "right") cursorX = Math.max(0, width - totalW);
+
+      for (const seg of lineSegs) {
+        const fontStyleAttr =
+          seg.fontWeight === "bold" && seg.fontStyle === "italic"
+            ? "bold italic"
+            : seg.fontWeight === "bold"
+            ? "bold"
+            : seg.fontStyle === "italic"
+            ? "italic"
+            : "normal";
+
+        // Baseline-align mixed font sizes cleanly on the same line
+        const yOffset = cursorY + (maxFs - seg.fontSize) * 0.85;
+
+        result.push({
+          text: seg.text,
+          x: cursorX,
+          y: yOffset,
+          width: seg.width + 1,
+          fontSize: seg.fontSize,
+          fontFamily: seg.fontFamily,
+          fontStyleAttr,
+          color: seg.color,
+          textDecoration: seg.textDecoration,
+          backgroundColor: seg.backgroundColor,
+        });
+        cursorX += seg.width;
+      }
+
+      cursorY += lineH;
+    }
+
+    return result;
+  }, [runs, width, height, align, lineHeightMultiplier, defaults]);
+
+  return (
+    <Group listening={false}>
+      {positioned.map((tok, i) => (
+        <Group key={`rt-${i}`}>
+          {tok.backgroundColor && (
+            <Rect
+              x={tok.x}
+              y={tok.y}
+              width={tok.width}
+              height={tok.fontSize * 1.15}
+              fill={tok.backgroundColor}
+            />
+          )}
+          <KonvaText
+            x={tok.x}
+            y={tok.y}
+            text={tok.text}
+            fontSize={tok.fontSize}
+            fontFamily={tok.fontFamily}
+            fontStyle={tok.fontStyleAttr}
+            fill={tok.color}
+            textDecoration={tok.textDecoration && tok.textDecoration !== "none" ? tok.textDecoration : ""}
+          />
+        </Group>
+      ))}
+    </Group>
+  );
+}
 
 function useHtmlImage(url: string) {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
@@ -35,12 +221,14 @@ function snapToGrid(valueMm: number, gridSizeMm: number): number {
 function CanvasImageItem({
   component,
   isSelected,
+  isGroupChild,
   onSelect,
   onChange,
 }: {
   component: TemplateComponentData;
   isSelected: boolean;
-  onSelect: () => void;
+  isGroupChild?: boolean;
+  onSelect: (e?: any) => void;
   onChange: (updates: Partial<TemplateComponentData>) => void;
 }) {
   const shapeRef = useRef<any>(null);
@@ -54,13 +242,19 @@ function CanvasImageItem({
 
   return (
     <Group
-      id={component.id}
+      id={isGroupChild ? undefined : component.id}
       x={x}
       y={y}
-      draggable
-      onClick={onSelect}
-      onTap={onSelect}
+      draggable={!isGroupChild}
+      listening={!isGroupChild}
+      onClick={(e) => {
+        if (!isGroupChild) onSelect(e);
+      }}
+      onTap={(e) => {
+        if (!isGroupChild) onSelect(e);
+      }}
       onDragEnd={(e) => {
+        if (isGroupChild) return;
         const newX = e.target.x() * PX_TO_MM;
         const newY = e.target.y() * PX_TO_MM;
         onChange({
@@ -120,12 +314,14 @@ function CanvasImageItem({
 function CanvasTableItem({
   component,
   isSelected,
+  isGroupChild,
   onSelect,
   onChange,
 }: {
   component: TemplateComponentData;
   isSelected: boolean;
-  onSelect: () => void;
+  isGroupChild?: boolean;
+  onSelect: (e?: any) => void;
   onChange: (updates: Partial<TemplateComponentData>) => void;
 }) {
   const shapeRef = useRef<any>(null);
@@ -150,24 +346,51 @@ function CanvasTableItem({
   const headerHeight = showHeader ? Math.min(26, height * 0.3) : 0;
   const rowHeight = (height - headerHeight) / rowCount;
 
+  // Main Outer Border Settings
   const borderColor = p.borderColor || "#94a3b8";
   const borderWidth = Math.max(0.5, (p.borderWidth ?? 0.5) * MM_TO_PX * 0.5);
   const borderStyle = p.borderStyle || "solid";
   const borderRadius = (p.borderRadius ?? 2) * MM_TO_PX * 0.5;
+  const outerHasStroke = borderStyle !== "none" && (p.borderWidth ?? 0.5) > 0;
+  const outerDash = borderStyle === "dashed" ? [5, 5] : borderStyle === "dotted" ? [2, 2] : undefined;
+
+  const showOuterTop = outerHasStroke && p.borderTop !== false;
+  const showOuterRight = outerHasStroke && p.borderRight !== false;
+  const showOuterBottom = outerHasStroke && p.borderBottom !== false;
+  const showOuterLeft = outerHasStroke && p.borderLeft !== false;
+
+  const outerTopColor = p.borderTopColor || borderColor;
+  const outerRightColor = p.borderRightColor || borderColor;
+  const outerBottomColor = p.borderBottomColor || borderColor;
+  const outerLeftColor = p.borderLeftColor || borderColor;
+
+  // Inner Grid Line Settings (Separate from Outer Border)
+  const gridColor = p.gridColor || borderColor;
+  const gridHColor = p.gridHorizontalColor || gridColor;
+  const gridVColor = p.gridVerticalColor || gridColor;
+  const gridWidth = Math.max(0.5, (p.gridWidth ?? p.borderWidth ?? 0.5) * MM_TO_PX * 0.5);
+  const gridStyle = p.gridStyle || borderStyle;
+  const gridHasStroke = gridStyle !== "none" && (p.gridWidth ?? p.borderWidth ?? 0.5) > 0;
+  const gridDash = gridStyle === "dashed" ? [5, 5] : gridStyle === "dotted" ? [2, 2] : undefined;
+
   const headerBg = p.headerBg || "#f1f5f9";
   const headerColor = p.headerColor || "#0f172a";
 
-  const dash = borderStyle === "dashed" ? [5, 5] : borderStyle === "dotted" ? [2, 2] : undefined;
-
   return (
     <Group
-      id={component.id}
+      id={isGroupChild ? undefined : component.id}
       x={x}
       y={y}
-      draggable
-      onClick={onSelect}
-      onTap={onSelect}
+      draggable={!isGroupChild}
+      listening={!isGroupChild}
+      onClick={(e) => {
+        if (!isGroupChild) onSelect(e);
+      }}
+      onTap={(e) => {
+        if (!isGroupChild) onSelect(e);
+      }}
       onDragEnd={(e) => {
+        if (isGroupChild) return;
         const newX = e.target.x() * PX_TO_MM;
         const newY = e.target.y() * PX_TO_MM;
         onChange({
@@ -178,15 +401,12 @@ function CanvasTableItem({
         });
       }}
     >
-      {/* Table Background & Outer Border */}
+      {/* Table White Background (Outer border drawn as 4 independent lines below) */}
       <Rect
         ref={shapeRef}
         width={width}
         height={height}
         fill="#ffffff"
-        stroke={borderStyle === "none" ? undefined : borderColor}
-        strokeWidth={borderStyle === "none" ? 0 : borderWidth}
-        dash={dash}
         cornerRadius={borderRadius}
       />
 
@@ -214,23 +434,25 @@ function CanvasTableItem({
                 ellipsis
                 wrap="none"
               />
-              {colIdx < colCount - 1 && (
+              {gridHasStroke && p.cellBorderVertical !== false && colIdx < colCount - 1 && (
                 <KonvaLine
                   points={[colWidth, 0, colWidth, headerHeight]}
-                  stroke={borderColor}
-                  strokeWidth={borderWidth}
-                  dash={dash}
+                  stroke={gridVColor}
+                  strokeWidth={gridWidth}
+                  dash={gridDash}
                 />
               )}
             </Group>
           ))}
           {/* Header bottom dividing line */}
-          <KonvaLine
-            points={[0, headerHeight, width, headerHeight]}
-            stroke={borderColor}
-            strokeWidth={borderWidth}
-            dash={dash}
-          />
+          {gridHasStroke && p.cellBorderHorizontal !== false && (
+            <KonvaLine
+              points={[0, headerHeight, width, headerHeight]}
+              stroke={gridHColor}
+              strokeWidth={gridWidth}
+              dash={gridDash}
+            />
+          )}
         </Group>
       )}
 
@@ -256,7 +478,11 @@ function CanvasTableItem({
               const cellContent = isObj ? String(rawCell.content || "") : String(rawCell || "");
               const cellAlign = isObj && rawCell.align ? rawCell.align : "left";
 
-              const showVertDivider = p.cellBorderVertical !== false && (colIdx + colSpan - 1) < colCount - 1 && rawCell?.borderRight !== "none";
+              const showVertDivider =
+                gridHasStroke &&
+                p.cellBorderVertical !== false &&
+                colIdx + colSpan - 1 < colCount - 1 &&
+                rawCell?.borderRight !== "none";
 
               return (
                 <Group key={`td-${rowIdx}-${colIdx}`} x={cellX}>
@@ -274,7 +500,7 @@ function CanvasTableItem({
                   {/* Cell Content */}
                   {cellType === "image" ? (
                     <KonvaText
-                      text="🖼️ [Image]"
+                      text="[Image]"
                       x={4}
                       y={Math.max(2, (cellH - 12) / 2)}
                       width={cellW - 8}
@@ -287,9 +513,9 @@ function CanvasTableItem({
                     <KonvaText
                       text={cellContent || " "}
                       x={4}
-                      y={Math.max(2, (cellH - 12) / 2)}
+                      y={Math.max(2, (cellH - ((isObj && rawCell.fontSize ? rawCell.fontSize : p.fontSize || 10) * 1.2)) / 2)}
                       width={cellW - 8}
-                      fontSize={10}
+                      fontSize={isObj && rawCell.fontSize ? rawCell.fontSize : p.fontSize || 10}
                       fontStyle={isObj && rawCell.fontWeight === "bold" ? "bold" : "normal"}
                       fill={isObj && rawCell.color ? rawCell.color : "#1e293b"}
                       align={cellAlign}
@@ -298,31 +524,69 @@ function CanvasTableItem({
                     />
                   )}
 
-                  {/* Vertical Column Divider */}
+                  {/* Vertical Column Grid Divider */}
                   {showVertDivider && (
                     <KonvaLine
                       points={[cellW, 0, cellW, cellH]}
-                      stroke={rawCell?.borderColor || borderColor}
-                      strokeWidth={borderWidth}
-                      dash={dash}
+                      stroke={rawCell?.borderColor || gridVColor}
+                      strokeWidth={gridWidth}
+                      dash={gridDash}
                     />
                   )}
                 </Group>
               );
             })}
 
-            {/* Horizontal Row Divider */}
-            {p.cellBorderHorizontal !== false && rowIdx < rowCount - 1 && (
+            {/* Horizontal Row Grid Divider */}
+            {gridHasStroke && p.cellBorderHorizontal !== false && rowIdx < rowCount - 1 && (
               <KonvaLine
                 points={[0, rowHeight, width, rowHeight]}
-                stroke={borderColor}
-                strokeWidth={borderWidth}
-                dash={dash}
+                stroke={gridHColor}
+                strokeWidth={gridWidth}
+                dash={gridDash}
               />
             )}
           </Group>
         );
       })}
+
+      {/* Main Outer Table Frame (Top, Right, Bottom, Left controlled independently!) */}
+      {showOuterTop && (
+        <KonvaLine
+          points={[0, 0, width, 0]}
+          stroke={outerTopColor}
+          strokeWidth={borderWidth}
+          dash={outerDash}
+          listening={false}
+        />
+      )}
+      {showOuterRight && (
+        <KonvaLine
+          points={[width, 0, width, height]}
+          stroke={outerRightColor}
+          strokeWidth={borderWidth}
+          dash={outerDash}
+          listening={false}
+        />
+      )}
+      {showOuterBottom && (
+        <KonvaLine
+          points={[0, height, width, height]}
+          stroke={outerBottomColor}
+          strokeWidth={borderWidth}
+          dash={outerDash}
+          listening={false}
+        />
+      )}
+      {showOuterLeft && (
+        <KonvaLine
+          points={[0, 0, 0, height]}
+          stroke={outerLeftColor}
+          strokeWidth={borderWidth}
+          dash={outerDash}
+          listening={false}
+        />
+      )}
 
       {/* Dynamic Data Indicator Badge */}
       {component.dataBinding?.isDynamic && (
@@ -343,12 +607,16 @@ function CanvasTableItem({
 function CanvasComponentItem({
   component,
   isSelected,
+  isGroupChild,
   onSelect,
+  onDoubleClick,
   onChange,
 }: {
   component: TemplateComponentData;
   isSelected: boolean;
-  onSelect: () => void;
+  isGroupChild?: boolean;
+  onSelect: (e?: any) => void;
+  onDoubleClick?: () => void;
   onChange: (updates: Partial<TemplateComponentData>) => void;
 }) {
   const shapeRef = useRef<any>(null);
@@ -358,6 +626,7 @@ function CanvasComponentItem({
   const height = component.dimensions.height * MM_TO_PX;
 
   const handleDragEnd = (e: any) => {
+    if (isGroupChild) return;
     const newX = e.target.x() * PX_TO_MM;
     const newY = e.target.y() * PX_TO_MM;
     onChange({
@@ -368,11 +637,67 @@ function CanvasComponentItem({
     });
   };
 
+  if (component.type === "group") {
+    const children: TemplateComponentData[] = Array.isArray(component.properties?.children)
+      ? component.properties.children
+      : [];
+    const showBorder =
+      component.properties?.showBorder === true &&
+      component.properties?.borderStyle !== "none";
+
+    return (
+      <Group
+        id={isGroupChild ? undefined : component.id}
+        x={x}
+        y={y}
+        draggable={!isGroupChild}
+        listening={!isGroupChild}
+        onClick={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
+        onTap={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
+        onDragEnd={handleDragEnd}
+      >
+        <Rect
+          ref={shapeRef}
+          width={width}
+          height={height}
+          fill={component.properties?.backgroundColor || "transparent"}
+          stroke={
+            showBorder
+              ? component.properties?.borderColor || "#cbd5e1"
+              : isSelected
+              ? "#6366f1"
+              : undefined
+          }
+          strokeWidth={showBorder ? component.properties?.borderWidth ?? 1 : isSelected ? 1 : 0}
+          dash={!showBorder && isSelected ? [4, 4] : undefined}
+          cornerRadius={component.properties?.borderRadius ?? 0}
+        />
+        {[...children]
+          .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
+          .map((child, idx) => (
+            <CanvasComponentItem
+              key={child.id || `gc-${idx}`}
+              component={child}
+              isSelected={false}
+              isGroupChild={true}
+              onSelect={() => {}}
+              onChange={() => {}}
+            />
+          ))}
+      </Group>
+    );
+  }
+
   if (component.type === "image" || component.type === "signature") {
     return (
       <CanvasImageItem
         component={component}
         isSelected={isSelected}
+        isGroupChild={isGroupChild}
         onSelect={onSelect}
         onChange={onChange}
       />
@@ -386,12 +711,17 @@ function CanvasComponentItem({
     const hitPadding = 14; // Generous 28px grab and drag zone
     return (
       <Group
-        id={component.id}
+        id={isGroupChild ? undefined : component.id}
         x={x}
         y={y}
-        draggable
-        onClick={onSelect}
-        onTap={onSelect}
+        draggable={!isGroupChild}
+        listening={!isGroupChild}
+        onClick={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
+        onTap={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
         onDragEnd={handleDragEnd}
       >
         {/* Generous invisible hit box allowing smooth clicking and dragging */}
@@ -435,12 +765,17 @@ function CanvasComponentItem({
     const hasBorder = showBorder && (component.properties?.borderWidth ?? 1) > 0;
     return (
       <Group
-        id={component.id}
+        id={isGroupChild ? undefined : component.id}
         x={x}
         y={y}
-        draggable
-        onClick={onSelect}
-        onTap={onSelect}
+        draggable={!isGroupChild}
+        listening={!isGroupChild}
+        onClick={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
+        onTap={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
         onDragEnd={handleDragEnd}
       >
         <Rect
@@ -453,6 +788,19 @@ function CanvasComponentItem({
           cornerRadius={component.properties?.borderRadius ?? 0}
           dash={rectDash}
         />
+        {component.properties?.content && (
+          <KonvaText
+            x={6}
+            y={6}
+            width={Math.max(10, width - 12)}
+            height={Math.max(10, height - 12)}
+            text={component.properties.content}
+            fontSize={component.properties?.fontSize || 12}
+            fill={component.properties?.color || "#0f172a"}
+            fontFamily={component.properties?.fontFamily || "Inter, sans-serif"}
+            lineHeight={1.3}
+          />
+        )}
       </Group>
     );
   }
@@ -465,24 +813,42 @@ function CanvasComponentItem({
     const dash = borderStyle === "dashed" ? [5, 5] : borderStyle === "dotted" ? [2, 3] : undefined;
     return (
       <Group
-        id={component.id}
+        id={isGroupChild ? undefined : component.id}
         x={x}
         y={y}
-        draggable
-        onClick={onSelect}
-        onTap={onSelect}
+        draggable={!isGroupChild}
+        listening={!isGroupChild}
+        onClick={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
+        onTap={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
         onDragEnd={handleDragEnd}
       >
         <Rect
           ref={shapeRef}
-          width={radius * 2}
-          height={radius * 2}
+          width={width}
+          height={height}
           cornerRadius={radius}
           fill={component.properties?.backgroundColor || "#f1f5f9"}
           stroke={hasBorder ? (component.properties?.borderColor || "#94a3b8") : undefined}
           strokeWidth={hasBorder ? (component.properties?.borderWidth ?? 1) : 0}
           dash={dash}
         />
+        {component.properties?.content && (
+          <KonvaText
+            x={4}
+            y={4}
+            width={Math.max(10, width - 8)}
+            height={Math.max(10, height - 8)}
+            text={component.properties.content}
+            fontSize={component.properties?.fontSize || 10}
+            fill={component.properties?.color || "#0f172a"}
+            align="center"
+            verticalAlign="middle"
+          />
+        )}
       </Group>
     );
   }
@@ -492,6 +858,7 @@ function CanvasComponentItem({
       <CanvasTableItem
         component={component}
         isSelected={isSelected}
+        isGroupChild={isGroupChild}
         onSelect={onSelect}
         onChange={onChange}
       />
@@ -508,12 +875,17 @@ function CanvasComponentItem({
 
     return (
       <Group
-        id={component.id}
+        id={isGroupChild ? undefined : component.id}
         x={x}
         y={y}
-        draggable
-        onClick={onSelect}
-        onTap={onSelect}
+        draggable={!isGroupChild}
+        listening={!isGroupChild}
+        onClick={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
+        onTap={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
         onDragEnd={handleDragEnd}
       >
         <Rect
@@ -563,12 +935,17 @@ function CanvasComponentItem({
 
     return (
       <Group
-        id={component.id}
+        id={isGroupChild ? undefined : component.id}
         x={x}
         y={y}
-        draggable
-        onClick={onSelect}
-        onTap={onSelect}
+        draggable={!isGroupChild}
+        listening={!isGroupChild}
+        onClick={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
+        onTap={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
         onDragEnd={handleDragEnd}
       >
         <Rect
@@ -615,32 +992,68 @@ function CanvasComponentItem({
     );
   }
 
-  // Default: text
+  // Default: text (supports multi-color & multi-size richRuns!)
+  const hasRichRuns =
+    Array.isArray(component.properties?.richRuns) &&
+    component.properties.richRuns.length > 0 &&
+    !component.dataBinding?.isDynamic;
+
   const displayText = component.dataBinding?.isDynamic
     ? `{{ ${component.dataBinding.field || "dynamic_field"} }}`
     : component.properties?.content || "Text";
 
   return (
     <Group
-      id={component.id}
+      id={isGroupChild ? undefined : component.id}
       x={x}
       y={y}
-      draggable
-      onClick={onSelect}
-      onTap={onSelect}
+      draggable={!isGroupChild}
+      listening={!isGroupChild}
+      onClick={(e) => {
+        if (!isGroupChild) onSelect(e);
+      }}
+      onTap={(e) => {
+        if (!isGroupChild) onSelect(e);
+      }}
+      onDblClick={() => {
+        if (!isGroupChild && onDoubleClick) onDoubleClick();
+      }}
       onDragEnd={handleDragEnd}
     >
-      <KonvaText
-        ref={shapeRef}
-        text={displayText}
+      {/* Transparent hit area so clicking anywhere inside the text box works easily */}
+      <Rect
         width={width}
-        fontSize={component.properties?.fontSize || 14}
-        fontFamily={component.properties?.fontFamily || "Inter, sans-serif"}
-        fontStyle={component.properties?.fontWeight === "bold" ? "bold" : "normal"}
-        fill={component.properties?.color || "#1e293b"}
-        align={component.properties?.align || "left"}
-        lineHeight={1.3}
+        height={height}
+        fill="transparent"
       />
+      {hasRichRuns ? (
+        <RichTextKonva
+          runs={component.properties.richRuns!}
+          width={width}
+          height={height}
+          align={component.properties?.align || "left"}
+          lineHeightMultiplier={component.properties?.lineHeight || 1.3}
+          defaults={{
+            fontSize: component.properties?.fontSize || 14,
+            fontFamily: component.properties?.fontFamily || "Inter, sans-serif",
+            fontWeight: component.properties?.fontWeight === "bold" ? "bold" : "normal",
+            fontStyle: component.properties?.fontStyle === "italic" ? "italic" : "normal",
+            color: component.properties?.color || "#1e293b",
+          }}
+        />
+      ) : (
+        <KonvaText
+          ref={shapeRef}
+          text={displayText}
+          width={width}
+          fontSize={component.properties?.fontSize || 14}
+          fontFamily={component.properties?.fontFamily || "Inter, sans-serif"}
+          fontStyle={component.properties?.fontWeight === "bold" ? "bold" : "normal"}
+          fill={component.properties?.color || "#1e293b"}
+          align={component.properties?.align || "left"}
+          lineHeight={1.3}
+        />
+      )}
       {component.properties?.hasDottedLine && (
         <KonvaLine
           points={[0, height - 2, width, height - 2]}
@@ -680,15 +1093,48 @@ function CanvasComponentItem({
   );
 }
 
+function scaleChildrenRecursively(
+  children: TemplateComponentData[],
+  scaleX: number,
+  scaleY: number
+): TemplateComponentData[] {
+  return children.map((child) => {
+    const nextChild: TemplateComponentData = {
+      ...child,
+      position: {
+        x: Math.round((child.position.x * scaleX) * 10) / 10,
+        y: Math.round((child.position.y * scaleY) * 10) / 10,
+      },
+      dimensions: {
+        width: Math.max(1, Math.round((child.dimensions.width * scaleX) * 10) / 10),
+        height: Math.max(1, Math.round((child.dimensions.height * scaleY) * 10) / 10),
+      },
+    };
+    if (nextChild.type === "group" && Array.isArray(nextChild.properties?.children)) {
+      nextChild.properties = {
+        ...nextChild.properties,
+        children: scaleChildrenRecursively(nextChild.properties.children, scaleX, scaleY),
+      };
+    }
+    return nextChild;
+  });
+}
+
 export default function KonvaStage() {
   const {
     pages,
     currentPageIndex,
     selectedComponentId,
+    selectedComponentIds,
     selectComponent,
+    toggleSelectComponent,
+    selectMultipleComponents,
     updateComponent,
-    deleteComponent,
+    deleteSelectedComponents,
     duplicateComponent,
+    groupSelectedComponents,
+    ungroupComponent,
+    setIsTextFormatterOpen,
     undo,
     redo,
     zoom,
@@ -698,6 +1144,13 @@ export default function KonvaStage() {
 
   const trRef = useRef<any>(null);
   const stageRef = useRef<any>(null);
+  const [selectionBox, setSelectionBox] = useState<{
+    visible: boolean;
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  }>({ visible: false, x1: 0, y1: 0, x2: 0, y2: 0 });
 
   const currentPage = pages[currentPageIndex] || {
     width: 210,
@@ -710,104 +1163,214 @@ export default function KonvaStage() {
   const canvasHeightPx = currentPage.height * MM_TO_PX;
   const selectedComp = currentPage.components.find((c: TemplateComponentData) => c.id === selectedComponentId);
 
-  // Sync Transformer with selected node
+  // Sync Transformer with all selected nodes
   useEffect(() => {
     if (!trRef.current) return;
-    if (selectedComponentId) {
-      const stage = trRef.current.getStage();
-      const selectedNode = stage.findOne(`#${selectedComponentId}`);
-      if (selectedNode) {
-        trRef.current.nodes([selectedNode]);
-        trRef.current.getLayer()?.batchDraw();
-      } else {
-        trRef.current.nodes([]);
-      }
-    } else {
-      trRef.current.nodes([]);
-      trRef.current.getLayer()?.batchDraw();
-    }
-  }, [selectedComponentId, currentPage.components]);
+    const stage = trRef.current.getStage();
+    if (!stage) return;
+
+    const activeIds =
+      selectedComponentIds.length > 0
+        ? selectedComponentIds
+        : selectedComponentId
+        ? [selectedComponentId]
+        : [];
+
+    const nodes = activeIds
+      .map((id) => stage.findOne(`#${id}`))
+      .filter(Boolean);
+
+    trRef.current.nodes(nodes);
+    trRef.current.getLayer()?.batchDraw();
+  }, [selectedComponentId, selectedComponentIds, currentPage.components]);
 
   // Keyboard shortcuts handler
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input or textarea
       const target = e.target as HTMLElement;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
         return;
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key === "z") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        if (e.shiftKey) {
-          redo();
-        } else {
-          undo();
-        }
-      } else if ((e.ctrlKey || e.metaKey) && e.key === "y") {
+        if (e.shiftKey) redo();
+        else undo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
         e.preventDefault();
         redo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key === "d" && selectedComponentId) {
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          if (selectedComp?.type === "group") {
+            ungroupComponent(selectedComp.id);
+          }
+        } else if (selectedComponentIds.length >= 2) {
+          groupSelectedComponents();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selectedComponentId) {
         e.preventDefault();
         duplicateComponent(selectedComponentId);
-      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedComponentId) {
+      } else if ((e.key === "Delete" || e.key === "Backspace") && (selectedComponentIds.length > 0 || selectedComponentId)) {
         e.preventDefault();
-        deleteComponent(selectedComponentId);
+        deleteSelectedComponents();
       } else if (e.key === "Escape") {
         selectComponent(null);
+      } else if (
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) &&
+        (selectedComponentIds.length > 0 || selectedComponentId)
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 5 : 0.5;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        const ids = selectedComponentIds.length > 0 ? selectedComponentIds : selectedComponentId ? [selectedComponentId] : [];
+        ids.forEach((id) => {
+          const comp = currentPage.components.find((c) => c.id === id);
+          if (!comp) return;
+          updateComponent(id, {
+            position: {
+              x: Math.max(0, Math.round((comp.position.x + dx) * 10) / 10),
+              y: Math.max(0, Math.round((comp.position.y + dy) * 10) / 10),
+            },
+          });
+        });
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedComponentId, undo, redo, deleteComponent, duplicateComponent, selectComponent]);
+  }, [
+    selectedComponentId,
+    selectedComponentIds,
+    selectedComp,
+    currentPage.components,
+    undo,
+    redo,
+    deleteSelectedComponents,
+    duplicateComponent,
+    selectComponent,
+    groupSelectedComponents,
+    ungroupComponent,
+    updateComponent,
+  ]);
 
-  const handleStageClick = (e: any) => {
-    // If clicked on empty background, deselect
-    if (e.target === e.target.getStage() || e.target.hasName("page-background")) {
+  const handleStageMouseDown = (e: any) => {
+    const isEmptyBackground =
+      e.target === e.target.getStage() || e.target.hasName("page-background");
+    if (!isEmptyBackground) return;
+
+    const stage = e.target.getStage();
+    const pos = stage?.getPointerPosition();
+    if (!pos) {
+      selectComponent(null);
+      return;
+    }
+    // Account for Stage zoom scale
+    const sx = pos.x / zoom;
+    const sy = pos.y / zoom;
+    setSelectionBox({ visible: true, x1: sx, y1: sy, x2: sx, y2: sy });
+  };
+
+  const handleStageMouseMove = (e: any) => {
+    if (!selectionBox.visible) return;
+    const stage = e.target.getStage();
+    const pos = stage?.getPointerPosition();
+    if (!pos) return;
+    setSelectionBox((prev) => ({
+      ...prev,
+      x2: pos.x / zoom,
+      y2: pos.y / zoom,
+    }));
+  };
+
+  const handleStageMouseUp = () => {
+    if (!selectionBox.visible) return;
+
+    const boxX1 = Math.min(selectionBox.x1, selectionBox.x2);
+    const boxY1 = Math.min(selectionBox.y1, selectionBox.y2);
+    const boxX2 = Math.max(selectionBox.x1, selectionBox.x2);
+    const boxY2 = Math.max(selectionBox.y1, selectionBox.y2);
+
+    setSelectionBox({ visible: false, x1: 0, y1: 0, x2: 0, y2: 0 });
+
+    // Small click without drag: deselect
+    if (Math.abs(boxX2 - boxX1) < 5 && Math.abs(boxY2 - boxY1) < 5) {
+      selectComponent(null);
+      return;
+    }
+
+    // Find all components intersecting the marquee box
+    const hitIds = currentPage.components
+      .filter((comp) => {
+        const cx1 = comp.position.x * MM_TO_PX;
+        const cy1 = comp.position.y * MM_TO_PX;
+        const cx2 = cx1 + comp.dimensions.width * MM_TO_PX;
+        const cy2 = cy1 + comp.dimensions.height * MM_TO_PX;
+        return cx1 <= boxX2 && cx2 >= boxX1 && cy1 <= boxY2 && cy2 >= boxY1;
+      })
+      .map((c) => c.id);
+
+    if (hitIds.length > 0) {
+      selectMultipleComponents(hitIds);
+    } else {
       selectComponent(null);
     }
   };
 
   const handleTransformEnd = () => {
-    if (!selectedComponentId) return;
-    const stage = stageRef.current;
-    if (!stage) return;
+    if (!trRef.current) return;
+    const nodes = trRef.current.nodes();
+    if (!nodes || nodes.length === 0) return;
 
-    const node = stage.findOne(`#${selectedComponentId}`);
-    if (!node) return;
+    nodes.forEach((node: any) => {
+      const id = node.id();
+      if (!id) return;
 
-    const scaleX = node.scaleX();
-    const scaleY = node.scaleY();
+      const scaleX = node.scaleX();
+      const scaleY = node.scaleY();
+      node.scaleX(1);
+      node.scaleY(1);
 
-    // Reset scale to 1 and adjust width & height
-    node.scaleX(1);
-    node.scaleY(1);
+      const comp = currentPage.components.find((c: TemplateComponentData) => c.id === id);
+      if (!comp) return;
 
-    const comp = currentPage.components.find((c: TemplateComponentData) => c.id === selectedComponentId);
-    if (!comp) return;
+      let newWidthMm = comp.dimensions.width * scaleX;
+      let newHeightMm = comp.dimensions.height * scaleY;
+      let newXMm = node.x() * PX_TO_MM;
+      let newYMm = node.y() * PX_TO_MM;
 
-    let newWidthMm = (comp.dimensions.width * scaleX);
-    let newHeightMm = (comp.dimensions.height * scaleY);
-    let newXMm = node.x() * PX_TO_MM;
-    let newYMm = node.y() * PX_TO_MM;
+      if (gridSnap) {
+        newWidthMm = Math.max(gridSizeMm, snapToGrid(newWidthMm, gridSizeMm));
+        newHeightMm = Math.max(gridSizeMm, snapToGrid(newHeightMm, gridSizeMm));
+        newXMm = snapToGrid(newXMm, gridSizeMm);
+        newYMm = snapToGrid(newYMm, gridSizeMm);
+      }
 
-    if (gridSnap) {
-      newWidthMm = Math.max(gridSizeMm, snapToGrid(newWidthMm, gridSizeMm));
-      newHeightMm = Math.max(gridSizeMm, snapToGrid(newHeightMm, gridSizeMm));
-      newXMm = snapToGrid(newXMm, gridSizeMm);
-      newYMm = snapToGrid(newYMm, gridSizeMm);
-    }
+      const finalWidth = Math.max(5, Math.round(newWidthMm * 10) / 10);
+      const finalHeight = Math.max(comp.type === "line" ? 1 : 5, Math.round(newHeightMm * 10) / 10);
+      const actualScaleX = finalWidth / Math.max(1, comp.dimensions.width);
+      const actualScaleY = finalHeight / Math.max(1, comp.dimensions.height);
 
-    updateComponent(selectedComponentId, {
-      position: {
-        x: Math.max(0, Math.round(newXMm * 10) / 10),
-        y: Math.max(0, Math.round(newYMm * 10) / 10),
-      },
-      dimensions: {
-        width: Math.max(5, Math.round(newWidthMm * 10) / 10),
-        height: Math.max(5, Math.round(newHeightMm * 10) / 10),
-      },
+      const updates: Partial<TemplateComponentData> = {
+        position: {
+          x: Math.max(0, Math.round(newXMm * 10) / 10),
+          y: Math.max(0, Math.round(newYMm * 10) / 10),
+        },
+        dimensions: {
+          width: finalWidth,
+          height: finalHeight,
+        },
+      };
+
+      if (comp.type === "group" && Array.isArray(comp.properties?.children)) {
+        updates.properties = {
+          ...comp.properties,
+          children: scaleChildrenRecursively(comp.properties.children, actualScaleX, actualScaleY),
+        };
+      }
+
+      updateComponent(id, updates);
     });
   };
 
@@ -826,8 +1389,10 @@ export default function KonvaStage() {
           height={canvasHeightPx * zoom}
           scaleX={zoom}
           scaleY={zoom}
-          onMouseDown={handleStageClick}
-          onTouchStart={handleStageClick}
+          onMouseDown={handleStageMouseDown}
+          onMouseMove={handleStageMouseMove}
+          onMouseUp={handleStageMouseUp}
+          onTouchStart={handleStageMouseDown}
         >
           <Layer>
             {/* Page White Sheet Canvas */}
@@ -863,22 +1428,53 @@ export default function KonvaStage() {
             )}
 
             {/* Render Page Components */}
-            {currentPage.components.map((comp: TemplateComponentData) => (
-              <CanvasComponentItem
-                key={comp.id}
-                component={comp}
-                isSelected={comp.id === selectedComponentId}
-                onSelect={() => selectComponent(comp.id)}
-                onChange={(updates) => updateComponent(comp.id, updates)}
+            {[...currentPage.components]
+              .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
+              .map((comp: TemplateComponentData) => (
+                <CanvasComponentItem
+                  key={comp.id}
+                  component={comp}
+                  isSelected={
+                    comp.id === selectedComponentId || selectedComponentIds.includes(comp.id)
+                  }
+                  onSelect={(e) => {
+                    const isMulti = Boolean(e?.evt?.shiftKey || e?.evt?.ctrlKey || e?.evt?.metaKey);
+                    if (isMulti) {
+                      toggleSelectComponent(comp.id);
+                    } else {
+                      selectComponent(comp.id);
+                    }
+                  }}
+                  onDoubleClick={() => {
+                    if (comp.type === "text") {
+                      selectComponent(comp.id);
+                      setIsTextFormatterOpen(true);
+                    }
+                  }}
+                  onChange={(updates) => updateComponent(comp.id, updates)}
+                />
+              ))}
+
+            {/* Marquee Drag Selection Box */}
+            {selectionBox.visible && (
+              <Rect
+                x={Math.min(selectionBox.x1, selectionBox.x2)}
+                y={Math.min(selectionBox.y1, selectionBox.y2)}
+                width={Math.abs(selectionBox.x2 - selectionBox.x1)}
+                height={Math.abs(selectionBox.y2 - selectionBox.y1)}
+                fill="rgba(37, 99, 235, 0.08)"
+                stroke="#2563eb"
+                strokeWidth={1}
+                dash={[4, 4]}
+                listening={false}
               />
-            ))}
+            )}
 
             {/* Transformer Overlay for active selection */}
             <Transformer
               ref={trRef}
               boundBoxFunc={(oldBox, newBox) => {
-                const isLine = selectedComp?.type === "line";
-                // Minimum size constraint
+                const isLine = selectedComp?.type === "line" && selectedComponentIds.length <= 1;
                 if (newBox.width < 15) {
                   return oldBox;
                 }
@@ -894,7 +1490,7 @@ export default function KonvaStage() {
               anchorFill="#3b82f6"
               anchorSize={8}
               enabledAnchors={
-                selectedComp?.type === "line"
+                selectedComp?.type === "line" && selectedComponentIds.length <= 1
                   ? ["middle-left", "middle-right"]
                   : ["top-left", "top-right", "bottom-left", "bottom-right", "middle-left", "middle-right", "top-center", "bottom-center"]
               }

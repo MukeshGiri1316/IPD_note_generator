@@ -72,6 +72,23 @@ export default function TableEditorModal({
   const [borderWidth, setBorderWidth] = useState<number>(0.5);
   const [borderStyle, setBorderStyle] = useState<string>("solid");
   const [borderRadius, setBorderRadius] = useState<number>(2);
+  // Outer table border individual sides & colors
+  const [outerBorderTop, setOuterBorderTop] = useState<boolean>(true);
+  const [outerBorderRight, setOuterBorderRight] = useState<boolean>(true);
+  const [outerBorderBottom, setOuterBorderBottom] = useState<boolean>(true);
+  const [outerBorderLeft, setOuterBorderLeft] = useState<boolean>(true);
+  const [outerTopColor, setOuterTopColor] = useState<string>("");
+  const [outerRightColor, setOuterRightColor] = useState<string>("");
+  const [outerBottomColor, setOuterBottomColor] = useState<string>("");
+  const [outerLeftColor, setOuterLeftColor] = useState<string>("");
+
+  // Separate inner grid line color & style controls
+  const [gridColor, setGridColor] = useState<string>("#cbd5e1");
+  const [gridHorizontalColor, setGridHorizontalColor] = useState<string>("");
+  const [gridVerticalColor, setGridVerticalColor] = useState<string>("");
+  const [gridWidth, setGridWidth] = useState<number>(0.5);
+  const [gridStyle, setGridStyle] = useState<string>("solid");
+
   const [cellPadding, setCellPadding] = useState<number>(2);
   const [headerBg, setHeaderBg] = useState<string>("#0f172a");
   const [headerColor, setHeaderColor] = useState<string>("#ffffff");
@@ -101,10 +118,30 @@ export default function TableEditorModal({
             : Object.values(r || {}).map(normalizeCell)
         )
       );
-      setBorderColor(properties.borderColor || "#cbd5e1");
-      setBorderWidth(properties.borderWidth ?? 0.5);
-      setBorderStyle(properties.borderStyle || "solid");
+      const initBorderColor = properties.borderColor || "#cbd5e1";
+      const initBorderWidth = properties.borderWidth ?? 0.5;
+      const initBorderStyle = properties.borderStyle || "solid";
+
+      setBorderColor(initBorderColor);
+      setBorderWidth(initBorderWidth);
+      setBorderStyle(initBorderStyle);
       setBorderRadius(properties.borderRadius ?? 2);
+
+      setOuterBorderTop(properties.borderTop !== false);
+      setOuterBorderRight(properties.borderRight !== false);
+      setOuterBorderBottom(properties.borderBottom !== false);
+      setOuterBorderLeft(properties.borderLeft !== false);
+      setOuterTopColor(properties.borderTopColor || "");
+      setOuterRightColor(properties.borderRightColor || "");
+      setOuterBottomColor(properties.borderBottomColor || "");
+      setOuterLeftColor(properties.borderLeftColor || "");
+
+      setGridColor(properties.gridColor || initBorderColor);
+      setGridHorizontalColor(properties.gridHorizontalColor || "");
+      setGridVerticalColor(properties.gridVerticalColor || "");
+      setGridWidth(properties.gridWidth ?? initBorderWidth);
+      setGridStyle(properties.gridStyle || initBorderStyle);
+
       setCellPadding(properties.cellPadding ?? 2);
       setHeaderBg(properties.headerBg || "#1e293b");
       setHeaderColor(properties.headerColor || "#ffffff");
@@ -310,6 +347,34 @@ export default function TableEditorModal({
     handleUpdateCell(row, col, updates);
   };
 
+  const handleToggleCellBorderSide = (
+    side: "borderTop" | "borderRight" | "borderBottom" | "borderLeft",
+    enabled: boolean
+  ) => {
+    if (!selectedCellPos || !activeCell) return;
+    const currentStyle =
+      activeCell.borderStyle && activeCell.borderStyle !== "none"
+        ? activeCell.borderStyle
+        : borderStyle && borderStyle !== "none"
+        ? (borderStyle as "solid" | "dashed" | "dotted" | "double")
+        : "solid";
+    const currentWidth =
+      activeCell.borderWidth && activeCell.borderWidth > 0
+        ? activeCell.borderWidth
+        : borderWidth > 0
+        ? borderWidth
+        : 0.5;
+    const currentColor = activeCell.borderColor || gridColor || borderColor || "#cbd5e1";
+    const rule = `${currentWidth}mm ${currentStyle} ${currentColor}`;
+
+    handleUpdateCell(selectedCellPos.row, selectedCellPos.col, {
+      borderStyle: currentStyle,
+      borderWidth: currentWidth,
+      borderColor: currentColor,
+      [side]: enabled ? rule : "none",
+    });
+  };
+
   const handleCellBorderStyleChange = (newStyle: "solid" | "dashed" | "dotted" | "double" | "none") => {
     if (!selectedCellPos || !activeCell) return;
     const currentWidth = activeCell.borderWidth !== undefined ? activeCell.borderWidth : borderWidth;
@@ -425,6 +490,51 @@ export default function TableEditorModal({
     });
   };
 
+  const applyOuterBorderPreset = (preset: "all" | "none" | "topBottom" | "leftRight" | "topRight" | "bottomOnly" | "topOnly") => {
+    if (preset === "all") {
+      setOuterBorderTop(true);
+      setOuterBorderRight(true);
+      setOuterBorderBottom(true);
+      setOuterBorderLeft(true);
+      if (borderStyle === "none") setBorderStyle("solid");
+    } else if (preset === "none") {
+      setOuterBorderTop(false);
+      setOuterBorderRight(false);
+      setOuterBorderBottom(false);
+      setOuterBorderLeft(false);
+    } else if (preset === "topBottom") {
+      setOuterBorderTop(true);
+      setOuterBorderBottom(true);
+      setOuterBorderLeft(false);
+      setOuterBorderRight(false);
+      if (borderStyle === "none") setBorderStyle("solid");
+    } else if (preset === "leftRight") {
+      setOuterBorderTop(false);
+      setOuterBorderBottom(false);
+      setOuterBorderLeft(true);
+      setOuterBorderRight(true);
+      if (borderStyle === "none") setBorderStyle("solid");
+    } else if (preset === "topRight") {
+      setOuterBorderTop(true);
+      setOuterBorderRight(true);
+      setOuterBorderBottom(false);
+      setOuterBorderLeft(false);
+      if (borderStyle === "none") setBorderStyle("solid");
+    } else if (preset === "bottomOnly") {
+      setOuterBorderTop(false);
+      setOuterBorderRight(false);
+      setOuterBorderBottom(true);
+      setOuterBorderLeft(false);
+      if (borderStyle === "none") setBorderStyle("solid");
+    } else if (preset === "topOnly") {
+      setOuterBorderTop(true);
+      setOuterBorderRight(false);
+      setOuterBorderBottom(false);
+      setOuterBorderLeft(false);
+      if (borderStyle === "none") setBorderStyle("solid");
+    }
+  };
+
   const handleSaveAndApply = () => {
     onSave({
       showHeader,
@@ -434,6 +544,19 @@ export default function TableEditorModal({
       borderWidth,
       borderStyle: borderStyle as any,
       borderRadius,
+      borderTop: outerBorderTop,
+      borderRight: outerBorderRight,
+      borderBottom: outerBorderBottom,
+      borderLeft: outerBorderLeft,
+      borderTopColor: outerTopColor || undefined,
+      borderRightColor: outerRightColor || undefined,
+      borderBottomColor: outerBottomColor || undefined,
+      borderLeftColor: outerLeftColor || undefined,
+      gridColor,
+      gridHorizontalColor: gridHorizontalColor || undefined,
+      gridVerticalColor: gridVerticalColor || undefined,
+      gridWidth,
+      gridStyle: gridStyle as any,
       cellPadding,
       headerBg,
       headerColor,
@@ -443,6 +566,34 @@ export default function TableEditorModal({
     });
     onClose();
   };
+
+  const effectiveOuterTopRule =
+    borderStyle === "none" || borderWidth === 0 || !outerBorderTop
+      ? "none"
+      : `${borderWidth * 3.78}px ${borderStyle} ${outerTopColor || borderColor}`;
+  const effectiveOuterRightRule =
+    borderStyle === "none" || borderWidth === 0 || !outerBorderRight
+      ? "none"
+      : `${borderWidth * 3.78}px ${borderStyle} ${outerRightColor || borderColor}`;
+  const effectiveOuterBottomRule =
+    borderStyle === "none" || borderWidth === 0 || !outerBorderBottom
+      ? "none"
+      : `${borderWidth * 3.78}px ${borderStyle} ${outerBottomColor || borderColor}`;
+  const effectiveOuterLeftRule =
+    borderStyle === "none" || borderWidth === 0 || !outerBorderLeft
+      ? "none"
+      : `${borderWidth * 3.78}px ${borderStyle} ${outerLeftColor || borderColor}`;
+
+  const effectiveGridHColor = gridHorizontalColor || gridColor || borderColor;
+  const effectiveGridVColor = gridVerticalColor || gridColor || borderColor;
+  const effectiveGridHRule =
+    !cellBorderHorizontal || gridStyle === "none" || gridWidth === 0
+      ? "none"
+      : `${gridWidth * 3.78}px ${gridStyle} ${effectiveGridHColor}`;
+  const effectiveGridVRule =
+    !cellBorderVertical || gridStyle === "none" || gridWidth === 0
+      ? "none"
+      : `${gridWidth * 3.78}px ${gridStyle} ${effectiveGridVColor}`;
 
   const activeCell =
     selectedCellPos &&
@@ -486,115 +637,172 @@ export default function TableEditorModal({
           </div>
         </div>
 
-        {/* Global Table Style Controls Bar */}
-        <div className="grid grid-cols-2 md:grid-cols-7 gap-3 bg-slate-800 border-b border-slate-700/80 px-6 py-3 text-xs text-slate-200">
-          <div>
-            <label className="block text-slate-300 font-medium mb-1">Global Border Style</label>
-            <select
-              value={borderStyle}
-              onChange={(e) => setBorderStyle(e.target.value)}
-              className="w-full rounded-lg border border-slate-600 bg-slate-900 px-2 py-1 text-white focus:border-blue-500 focus:outline-none"
-            >
-              <option value="solid">Solid ──</option>
-              <option value="dashed">Dashed ╌╌</option>
-              <option value="dotted">Dotted ┄┄</option>
-              <option value="double">Double ══</option>
-              <option value="none">None (Borderless)</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-slate-300 font-medium mb-1">Border Color</label>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="color"
-                value={borderColor}
-                onChange={(e) => setBorderColor(e.target.value)}
-                className="h-7 w-7 rounded border border-slate-600 cursor-pointer bg-slate-900"
-              />
-              <input
-                type="text"
-                value={borderColor}
-                onChange={(e) => setBorderColor(e.target.value)}
-                className="w-full rounded border border-slate-600 bg-slate-900 px-1.5 py-1 text-xs text-white"
-              />
+        {/* Global Table Style Controls Bar (Outer Border vs Inner Grid Lines) */}
+        <div className="bg-slate-800 border-b border-slate-700/80 px-6 py-3 text-xs text-slate-200 space-y-2.5">
+          {/* Row 1: Main Outer Border & Table Header */}
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+            <div>
+              <label className="block text-slate-300 font-medium mb-1">Outer Border Style</label>
+              <select
+                value={borderStyle}
+                onChange={(e) => setBorderStyle(e.target.value)}
+                className="w-full rounded-lg border border-slate-600 bg-slate-900 px-2 py-1 text-white focus:border-blue-500 focus:outline-none"
+              >
+                <option value="solid">Solid ──</option>
+                <option value="dashed">Dashed ╌╌</option>
+                <option value="dotted">Dotted ┄┄</option>
+                <option value="double">Double ══</option>
+                <option value="none">None (Borderless)</option>
+              </select>
             </div>
-          </div>
 
-          <div>
-            <label className="block text-slate-300 font-medium mb-1">Border Width (mm)</label>
-            <input
-              type="number"
-              step="0.1"
-              min="0"
-              value={borderWidth}
-              onChange={(e) => setBorderWidth(parseFloat(e.target.value) || 0)}
-              className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-white"
-            />
-          </div>
-
-          <div>
-            <label className="block text-slate-300 font-medium mb-1">Corner Radius (mm)</label>
-            <input
-              type="number"
-              step="0.5"
-              min="0"
-              value={borderRadius}
-              onChange={(e) => setBorderRadius(parseFloat(e.target.value) || 0)}
-              className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-white"
-            />
-          </div>
-
-          <div>
-            <label className="block text-slate-300 font-medium mb-1">Cell Padding (mm)</label>
-            <input
-              type="number"
-              step="0.5"
-              min="0"
-              value={cellPadding}
-              onChange={(e) => setCellPadding(parseFloat(e.target.value) || 0)}
-              className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-white"
-            />
-          </div>
-
-          <div>
-            <label className="block text-slate-300 font-medium mb-1">Header Style</label>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="color"
-                value={headerBg}
-                onChange={(e) => setHeaderBg(e.target.value)}
-                className="h-7 w-7 rounded border border-slate-600 cursor-pointer bg-slate-900"
-                title="Header Background"
-              />
-              <input
-                type="color"
-                value={headerColor}
-                onChange={(e) => setHeaderColor(e.target.value)}
-                className="h-7 w-7 rounded border border-slate-600 cursor-pointer bg-slate-900"
-                title="Header Text Color"
-              />
-              <label className="flex items-center gap-1 cursor-pointer ml-1">
+            <div>
+              <label className="block text-slate-300 font-medium mb-1">Outer Border Color</label>
+              <div className="flex items-center gap-1.5">
                 <input
-                  type="checkbox"
-                  checked={showHeader}
-                  onChange={(e) => setShowHeader(e.target.checked)}
-                  className="rounded text-blue-500 h-3.5 w-3.5"
+                  type="color"
+                  value={borderColor}
+                  onChange={(e) => setBorderColor(e.target.value)}
+                  className="h-7 w-7 rounded border border-slate-600 cursor-pointer bg-slate-900"
                 />
-                <span className="text-[11px] text-slate-300">Show</span>
-              </label>
+                <input
+                  type="text"
+                  value={borderColor}
+                  onChange={(e) => setBorderColor(e.target.value)}
+                  className="w-full rounded border border-slate-600 bg-slate-900 px-1.5 py-1 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-medium mb-1">Outer Width (mm)</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                value={borderWidth}
+                onChange={(e) => setBorderWidth(parseFloat(e.target.value) || 0)}
+                className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-medium mb-1">Radius (mm)</label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={borderRadius}
+                onChange={(e) => setBorderRadius(parseFloat(e.target.value) || 0)}
+                className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-medium mb-1">Cell Padding (mm)</label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={cellPadding}
+                onChange={(e) => setCellPadding(parseFloat(e.target.value) || 0)}
+                className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-medium mb-1">Header Style</label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="color"
+                  value={headerBg}
+                  onChange={(e) => setHeaderBg(e.target.value)}
+                  className="h-7 w-7 rounded border border-slate-600 cursor-pointer bg-slate-900"
+                  title="Header Background"
+                />
+                <input
+                  type="color"
+                  value={headerColor}
+                  onChange={(e) => setHeaderColor(e.target.value)}
+                  className="h-7 w-7 rounded border border-slate-600 cursor-pointer bg-slate-900"
+                  title="Header Text Color"
+                />
+                <label className="flex items-center gap-1 cursor-pointer ml-1">
+                  <input
+                    type="checkbox"
+                    checked={showHeader}
+                    onChange={(e) => setShowHeader(e.target.checked)}
+                    className="rounded text-blue-500 h-3.5 w-3.5"
+                  />
+                  <span className="text-[11px] text-slate-300">Show</span>
+                </label>
+              </div>
             </div>
           </div>
 
-          <div>
-            <label className="block text-slate-300 font-medium mb-1">Grid Rules</label>
-            <div className="flex items-center gap-2 pt-0.5">
+          {/* Row 2: Outer Border Sides + Per-Side Colors AND Separate Grid Line Controls */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2 border-t border-slate-700/70">
+            {/* Outer Sides & Per-Side Color (Explicit Checkboxes for Any Pair) */}
+            <div className="rounded-lg bg-slate-900/70 border border-slate-700 px-3 py-2 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-blue-300 shrink-0">Outer Borders:</span>
+              {[
+                { label: "Top", active: outerBorderTop, toggle: () => setOuterBorderTop(!outerBorderTop), color: outerTopColor, setColor: setOuterTopColor },
+                { label: "Right", active: outerBorderRight, toggle: () => setOuterBorderRight(!outerBorderRight), color: outerRightColor, setColor: setOuterRightColor },
+                { label: "Bottom", active: outerBorderBottom, toggle: () => setOuterBorderBottom(!outerBorderBottom), color: outerBottomColor, setColor: setOuterBottomColor },
+                { label: "Left", active: outerBorderLeft, toggle: () => setOuterBorderLeft(!outerBorderLeft), color: outerLeftColor, setColor: setOuterLeftColor },
+              ].map((side) => (
+                <div key={side.label} className="flex items-center gap-1.5 bg-slate-800 rounded px-2 py-1 border border-slate-700">
+                  <label className="flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-slate-200 select-none">
+                    <input
+                      type="checkbox"
+                      checked={side.active}
+                      onChange={side.toggle}
+                      className="rounded text-blue-500 h-3.5 w-3.5 cursor-pointer"
+                    />
+                    <span>{side.label}</span>
+                  </label>
+                  {side.active && (
+                    <input
+                      type="color"
+                      value={side.color || borderColor}
+                      onChange={(e) => side.setColor(e.target.value)}
+                      className="w-4 h-4 rounded border border-slate-600 cursor-pointer bg-slate-900"
+                      title={`${side.label} border color`}
+                    />
+                  )}
+                </div>
+              ))}
+
+              <div className="flex items-center gap-1 ml-auto text-[10px]">
+                {[
+                  { id: "all", label: "All" },
+                  { id: "topBottom", label: "T+B" },
+                  { id: "leftRight", label: "L+R" },
+                  { id: "topRight", label: "T+R" },
+                  { id: "bottomOnly", label: "B" },
+                  { id: "none", label: "None" },
+                ].map((pr) => (
+                  <button
+                    key={pr.id}
+                    type="button"
+                    onClick={() => applyOuterBorderPreset(pr.id as any)}
+                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
+                  >
+                    {pr.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Inner Grid Lines (Independent Color, Width, Style) */}
+            <div className="rounded-lg bg-slate-900/70 border border-slate-700 px-3 py-2 flex flex-wrap items-center gap-2.5">
+              <span className="text-[11px] font-semibold text-emerald-300 shrink-0">Inner Grid Lines:</span>
               <label className="flex items-center gap-1 cursor-pointer text-[11px] text-slate-300">
                 <input
                   type="checkbox"
                   checked={cellBorderHorizontal}
                   onChange={(e) => setCellBorderHorizontal(e.target.checked)}
-                  className="rounded text-blue-500 h-3.5 w-3.5"
+                  className="rounded text-emerald-500 h-3.5 w-3.5"
                 />
                 <span>Horizontal</span>
               </label>
@@ -603,10 +811,62 @@ export default function TableEditorModal({
                   type="checkbox"
                   checked={cellBorderVertical}
                   onChange={(e) => setCellBorderVertical(e.target.checked)}
-                  className="rounded text-blue-500 h-3.5 w-3.5"
+                  className="rounded text-emerald-500 h-3.5 w-3.5"
                 />
                 <span>Vertical</span>
               </label>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] text-slate-400">Grid Color:</span>
+                <input
+                  type="color"
+                  value={gridColor}
+                  onChange={(e) => setGridColor(e.target.value)}
+                  className="h-5 w-5 rounded border border-slate-600 cursor-pointer bg-slate-900"
+                  title="Inner Grid Line Color"
+                />
+              </div>
+
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] text-slate-400" title="Horizontal Line Color Override">H:</span>
+                <input
+                  type="color"
+                  value={gridHorizontalColor || gridColor}
+                  onChange={(e) => setGridHorizontalColor(e.target.value)}
+                  className="h-5 w-5 rounded border border-slate-600 cursor-pointer bg-slate-900"
+                  title="Horizontal Grid Line Color"
+                />
+                <span className="text-[10px] text-slate-400 ml-0.5" title="Vertical Line Color Override">V:</span>
+                <input
+                  type="color"
+                  value={gridVerticalColor || gridColor}
+                  onChange={(e) => setGridVerticalColor(e.target.value)}
+                  className="h-5 w-5 rounded border border-slate-600 cursor-pointer bg-slate-900"
+                  title="Vertical Grid Line Color"
+                />
+              </div>
+
+              <select
+                value={gridStyle}
+                onChange={(e) => setGridStyle(e.target.value)}
+                className="rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-[11px] text-white"
+                title="Grid Line Style"
+              >
+                <option value="solid">Solid</option>
+                <option value="dashed">Dashed</option>
+                <option value="dotted">Dotted</option>
+                <option value="none">None</option>
+              </select>
+
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                value={gridWidth}
+                onChange={(e) => setGridWidth(parseFloat(e.target.value) || 0)}
+                className="w-12 rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-[11px] text-white"
+                title="Grid Line Width (mm)"
+              />
             </div>
           </div>
         </div>
@@ -651,10 +911,13 @@ export default function TableEditorModal({
 
             {/* Table Grid View */}
             <div
-              className="inline-block bg-white shadow-xl overflow-hidden transition-all rounded-lg"
+              className="inline-block bg-white shadow-xl overflow-hidden transition-all"
               style={{
                 borderRadius: `${borderRadius * 3.78}px`,
-                border: borderStyle === "none" ? "none" : `${borderWidth * 3.78}px ${borderStyle} ${borderColor}`,
+                borderTop: effectiveOuterTopRule,
+                borderRight: effectiveOuterRightRule,
+                borderBottom: effectiveOuterBottomRule,
+                borderLeft: effectiveOuterLeftRule,
               }}
             >
               <table className="border-collapse">
@@ -662,13 +925,23 @@ export default function TableEditorModal({
                 {showHeader && (
                   <thead>
                     <tr style={{ backgroundColor: headerBg, color: headerColor }}>
-                      <th className="w-10 p-2 text-center text-[10px] text-slate-400 border border-slate-700/40">
+                      <th
+                        className="w-10 p-2 text-center text-[10px] text-slate-400"
+                        style={{
+                          borderBottom: effectiveGridHRule,
+                          borderRight: effectiveGridVRule,
+                        }}
+                      >
                         #
                       </th>
                       {headers.map((h, colIdx) => (
                         <th
                           key={`head-${colIdx}`}
-                          className="p-2 border border-slate-700/40 text-left min-w-[130px]"
+                          className="p-2 text-left min-w-[130px]"
+                          style={{
+                            borderBottom: effectiveGridHRule,
+                            borderRight: colIdx < headers.length - 1 ? effectiveGridVRule : "none",
+                          }}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <input
@@ -728,15 +1001,24 @@ export default function TableEditorModal({
                           const rSpan = cell.rowSpan || 1;
                           const hasMerge = cSpan > 1 || rSpan > 1;
 
-                          // Compute cell border inline styles using strictly directional borders to prevent React shorthand conflicts
+                          // Compute cell border inline styles using strictly directional borders + separate grid colors
                           const hasSideBorders = Boolean(cell.borderTop || cell.borderBottom || cell.borderLeft || cell.borderRight);
                           const hasCustomCellBorder = Boolean(cell.borderStyle || cell.borderWidth !== undefined || cell.borderColor);
 
-                          let cellBorderStyles: React.CSSProperties = {};
+                          const isLastRow = rowIdx + rSpan >= rows.length;
+                          const isLastCol = colIdx + cSpan >= colCount;
+
+                          let cellBorderStyles: React.CSSProperties = {
+                            borderTop: "none",
+                            borderLeft: "none",
+                            borderBottom: !isLastRow ? effectiveGridHRule : "none",
+                            borderRight: !isLastCol ? effectiveGridVRule : "none",
+                          };
+
                           if (hasSideBorders || hasCustomCellBorder) {
-                            const defW = `${(cell.borderWidth !== undefined ? cell.borderWidth : borderWidth) * 3.78}px`;
-                            const defS = cell.borderStyle || borderStyle || "solid";
-                            const defC = cell.borderColor || borderColor || "#cbd5e1";
+                            const defW = `${(cell.borderWidth !== undefined ? cell.borderWidth : gridWidth) * 3.78}px`;
+                            const defS = cell.borderStyle || gridStyle || "solid";
+                            const defC = cell.borderColor || gridColor || "#cbd5e1";
                             const fallbackSide = defS === "none" ? "none" : `${defW} ${defS} ${defC}`;
 
                             cellBorderStyles = {
@@ -753,7 +1035,7 @@ export default function TableEditorModal({
                               colSpan={cSpan}
                               rowSpan={rSpan}
                               onClick={() => setSelectedCellPos({ row: rowIdx, col: colIdx })}
-                              className={`min-w-[130px] p-2.5 border border-slate-300 cursor-pointer transition-all relative ${
+                              className={`min-w-[130px] p-2.5 cursor-pointer transition-all relative ${
                                 isSelected
                                   ? "ring-2 ring-blue-600 ring-inset bg-blue-50/70"
                                   : "hover:bg-slate-50"
@@ -792,7 +1074,7 @@ export default function TableEditorModal({
                                   }`}
                                   style={{
                                     color: cell.color || "#0f172a",
-                                    fontSize: cell.fontSize ? `${cell.fontSize}pt` : "9pt",
+                                    fontSize: cell.fontSize ? `${cell.fontSize}px` : "12px",
                                   }}
                                 >
                                   {cell.content || (
@@ -888,6 +1170,45 @@ export default function TableEditorModal({
                       <FiSliders className="w-3.5 h-3.5 text-blue-600" />
                       <span>Border Customization</span>
                     </label>
+                  </div>
+
+                  {/* Cell Individual Side Checkboxes */}
+                  <div>
+                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                      Show Cell Borders (Any Combination)
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5 text-xs mb-2.5">
+                      {[
+                        { key: "borderTop" as const, label: "Top Border" },
+                        { key: "borderRight" as const, label: "Right Border" },
+                        { key: "borderBottom" as const, label: "Bottom Border" },
+                        { key: "borderLeft" as const, label: "Left Border" },
+                      ].map((side) => {
+                        const rawVal = activeCell[side.key];
+                        const isSideChecked =
+                          rawVal !== undefined
+                            ? rawVal !== "none"
+                            : activeCell.borderStyle !== "none";
+                        return (
+                          <label
+                            key={side.key}
+                            className="flex items-center gap-2 rounded border border-slate-200 bg-slate-50 px-2 py-1.5 cursor-pointer hover:bg-blue-50/50 select-none"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isSideChecked}
+                              onChange={(e) =>
+                                handleToggleCellBorderSide(side.key, e.target.checked)
+                              }
+                              className="rounded text-blue-600 h-3.5 w-3.5 cursor-pointer"
+                            />
+                            <span className="text-[11px] font-medium text-slate-700">
+                              {side.label}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* Border Quick Presets */}

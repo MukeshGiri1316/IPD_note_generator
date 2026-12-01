@@ -15,6 +15,8 @@ export interface TemplateBuilderState {
   pages: TemplatePageData[];
   currentPageIndex: number;
   selectedComponentId: string | null;
+  selectedComponentIds: string[];
+  editingGroupChildId: string | null;
 
   // Viewport & Tools
   zoom: number; // 0.5 to 1.5
@@ -36,6 +38,7 @@ export interface TemplateBuilderState {
   isPreviewOpen: boolean;
   isPlaceholderModalOpen: boolean;
   isSaveComponentModalOpen: boolean;
+  isTextFormatterOpen: boolean;
 
   // Actions
   initTemplate: (template: any) => void;
@@ -47,11 +50,19 @@ export interface TemplateBuilderState {
   addPage: () => void;
   removePage: (index: number) => void;
   selectComponent: (id: string | null) => void;
+  toggleSelectComponent: (id: string) => void;
+  selectMultipleComponents: (ids: string[]) => void;
+  setEditingGroupChildId: (childId: string | null) => void;
   addComponent: (type: string, initialProps?: Partial<TemplateComponentData>) => void;
-  addCompositeComponent: (componentData: Partial<TemplateComponentData>) => void;
+  addCompositeComponent: (componentData: Partial<TemplateComponentData> | Partial<TemplateComponentData>[]) => void;
   updateComponent: (id: string, updates: Partial<TemplateComponentData>, recordHistory?: boolean) => void;
+  updateGroupChild: (groupId: string, childId: string, updates: Partial<TemplateComponentData>, recordHistory?: boolean) => void;
   deleteComponent: (id: string) => void;
+  deleteSelectedComponents: () => void;
   duplicateComponent: (id: string) => void;
+  groupSelectedComponents: (groupName?: string) => void;
+  ungroupComponent: (groupId: string) => void;
+  alignSelectedComponents: (alignment: "left" | "center" | "right" | "top" | "middle" | "bottom") => void;
   bringForward: (id: string) => void;
   sendBackward: (id: string) => void;
   setZoom: (zoom: number) => void;
@@ -64,12 +75,38 @@ export interface TemplateBuilderState {
   setIsPreviewOpen: (open: boolean) => void;
   setIsPlaceholderModalOpen: (open: boolean) => void;
   setIsSaveComponentModalOpen: (open: boolean) => void;
+  setIsTextFormatterOpen: (open: boolean) => void;
 }
 
 const MAX_HISTORY = 30;
 
 function deepClonePages(pages: TemplatePageData[]): TemplatePageData[] {
   return JSON.parse(JSON.stringify(pages));
+}
+
+function generateCompId(): string {
+  return `comp-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+}
+
+function cloneComponentWithFreshIds(comp: Partial<TemplateComponentData>, pageId?: string): TemplateComponentData {
+  const cloned = JSON.parse(JSON.stringify(comp));
+  const newId = generateCompId();
+  if (cloned.type === "group" && Array.isArray(cloned.properties?.children)) {
+    cloned.properties.children = cloned.properties.children.map((child: Partial<TemplateComponentData>) =>
+      cloneComponentWithFreshIds(child, pageId)
+    );
+  }
+  return {
+    ...cloned,
+    id: newId,
+    pageId: pageId || cloned.pageId,
+    type: (cloned.type || "rectangle") as any,
+    name: cloned.name || "Component",
+    position: cloned.position || { x: 10, y: 20 },
+    dimensions: cloned.dimensions || { width: 50, height: 20 },
+    properties: cloned.properties || {},
+    zIndex: cloned.zIndex ?? 0,
+  };
 }
 
 export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) => ({
@@ -92,6 +129,8 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
   ],
   currentPageIndex: 0,
   selectedComponentId: null,
+  selectedComponentIds: [],
+  editingGroupChildId: null,
 
   zoom: 1,
   gridSnap: true,
@@ -109,6 +148,7 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
   isPreviewOpen: false,
   isPlaceholderModalOpen: false,
   isSaveComponentModalOpen: false,
+  isTextFormatterOpen: false,
 
   initTemplate: (template) => {
     const rawPages = template.pages && template.pages.length > 0 ? template.pages : [
@@ -167,6 +207,8 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       pages: formattedPages,
       currentPageIndex: 0,
       selectedComponentId: null,
+      selectedComponentIds: [],
+      editingGroupChildId: null,
       history: [],
       future: [],
       saveStatus: "saved",
@@ -200,6 +242,7 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
 
   setIsPlaceholderModalOpen: (open) => set({ isPlaceholderModalOpen: open }),
   setIsSaveComponentModalOpen: (open) => set({ isSaveComponentModalOpen: open }),
+  setIsTextFormatterOpen: (open) => set({ isTextFormatterOpen: open }),
 
   setTemplateMeta: (meta) => {
     set((state) => ({
@@ -212,7 +255,12 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
   setCurrentPageIndex: (index) => {
     const { pages } = get();
     if (index >= 0 && index < pages.length) {
-      set({ currentPageIndex: index, selectedComponentId: null });
+      set({
+        currentPageIndex: index,
+        selectedComponentId: null,
+        selectedComponentIds: [],
+        editingGroupChildId: null,
+      });
     }
   },
 
@@ -235,6 +283,8 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       pages: nextPages,
       currentPageIndex: pages.length,
       selectedComponentId: null,
+      selectedComponentIds: [],
+      editingGroupChildId: null,
       saveStatus: "unsaved",
     });
   },
@@ -253,12 +303,45 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       pages: nextPages,
       currentPageIndex: Math.min(index, nextPages.length - 1),
       selectedComponentId: null,
+      selectedComponentIds: [],
+      editingGroupChildId: null,
       saveStatus: "unsaved",
     });
   },
 
   selectComponent: (id) => {
-    set({ selectedComponentId: id });
+    set({
+      selectedComponentId: id,
+      selectedComponentIds: id ? [id] : [],
+      editingGroupChildId: null,
+    });
+  },
+
+  toggleSelectComponent: (id) => {
+    const { selectedComponentIds } = get();
+    const exists = selectedComponentIds.includes(id);
+    const nextIds = exists
+      ? selectedComponentIds.filter((item) => item !== id)
+      : [...selectedComponentIds, id];
+
+    set({
+      selectedComponentIds: nextIds,
+      selectedComponentId: nextIds.length === 1 ? nextIds[0] : nextIds[nextIds.length - 1] || null,
+      editingGroupChildId: null,
+    });
+  },
+
+  selectMultipleComponents: (ids) => {
+    const unique = Array.from(new Set(ids));
+    set({
+      selectedComponentIds: unique,
+      selectedComponentId: unique.length === 1 ? unique[0] : unique[0] || null,
+      editingGroupChildId: null,
+    });
+  },
+
+  setEditingGroupChildId: (childId) => {
+    set({ editingGroupChildId: childId });
   },
 
   addComponent: (type, initialProps) => {
@@ -399,6 +482,8 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       future: [],
       pages: nextPages,
       selectedComponentId: id,
+      selectedComponentIds: [id],
+      editingGroupChildId: null,
       saveStatus: "unsaved",
     });
   },
@@ -408,31 +493,88 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
     const page = pages[currentPageIndex];
     if (!page) return;
 
-    const id = `comp-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const maxZ = page.components.reduce((max: number, c: TemplateComponentData) => Math.max(max, c.zIndex), 0);
-
-    const compToAdd: TemplateComponentData = {
-      id,
-      pageId: page.id || `page-${currentPageIndex + 1}`,
-      type: componentData.type || "rectangle",
-      name: componentData.name || "Custom Block",
-      position: componentData.position || { x: 10, y: 30 + (page.components.length % 6) * 12 },
-      dimensions: componentData.dimensions || { width: 190, height: 25 },
-      properties: JSON.parse(JSON.stringify(componentData.properties || {})),
-      dataBinding: componentData.dataBinding ? JSON.parse(JSON.stringify(componentData.dataBinding)) : undefined,
-      assetId: componentData.assetId,
-      asset: componentData.asset,
-      zIndex: maxZ + 1,
-    };
-
+    const pageId = page.id || `page-${currentPageIndex + 1}`;
     const nextPages = deepClonePages(pages);
+
+    // Handle array of components by packaging into a group if >1, or single item
+    if (Array.isArray(componentData)) {
+      if (componentData.length === 0) return;
+      if (componentData.length === 1) {
+        const compToAdd = cloneComponentWithFreshIds(componentData[0], pageId);
+        compToAdd.zIndex = maxZ + 1;
+        nextPages[currentPageIndex].components.push(compToAdd);
+        set({
+          history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
+          future: [],
+          pages: nextPages,
+          selectedComponentId: compToAdd.id,
+          selectedComponentIds: [compToAdd.id],
+          editingGroupChildId: null,
+          saveStatus: "unsaved",
+        });
+        return;
+      }
+
+      const items = componentData.map((c, idx) => {
+        const cloned = cloneComponentWithFreshIds(c, pageId);
+        cloned.zIndex = idx;
+        return cloned;
+      });
+      const minX = Math.min(...items.map((c) => c.position.x));
+      const minY = Math.min(...items.map((c) => c.position.y));
+      const maxX = Math.max(...items.map((c) => c.position.x + c.dimensions.width));
+      const maxY = Math.max(...items.map((c) => c.position.y + c.dimensions.height));
+
+      const groupComp: TemplateComponentData = {
+        id: generateCompId(),
+        pageId,
+        type: "group",
+        name: "Grouped Component",
+        position: { x: 10, y: 25 + (page.components.length % 5) * 10 },
+        dimensions: {
+          width: Math.max(10, Math.round((maxX - minX) * 10) / 10),
+          height: Math.max(10, Math.round((maxY - minY) * 10) / 10),
+        },
+        properties: {
+          children: items.map((c) => ({
+            ...c,
+            position: {
+              x: Math.round((c.position.x - minX) * 10) / 10,
+              y: Math.round((c.position.y - minY) * 10) / 10,
+            },
+          })),
+        },
+        zIndex: maxZ + 1,
+      };
+      nextPages[currentPageIndex].components.push(groupComp);
+      set({
+        history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
+        future: [],
+        pages: nextPages,
+        selectedComponentId: groupComp.id,
+        selectedComponentIds: [groupComp.id],
+        editingGroupChildId: null,
+        saveStatus: "unsaved",
+      });
+      return;
+    }
+
+    const compToAdd = cloneComponentWithFreshIds(componentData, pageId);
+    compToAdd.position = componentData.position
+      ? { ...componentData.position }
+      : { x: 10, y: 30 + (page.components.length % 6) * 12 };
+    compToAdd.zIndex = maxZ + 1;
+
     nextPages[currentPageIndex].components.push(compToAdd);
 
     set({
       history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
       future: [],
       pages: nextPages,
-      selectedComponentId: id,
+      selectedComponentId: compToAdd.id,
+      selectedComponentIds: [compToAdd.id],
+      editingGroupChildId: null,
       saveStatus: "unsaved",
     });
   },
@@ -481,19 +623,106 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
     }
   },
 
+  updateGroupChild: (groupId, childId, updates, recordHistory = true) => {
+    const { pages, currentPageIndex, history } = get();
+    const page = pages[currentPageIndex];
+    if (!page) return;
+
+    const groupIndex = page.components.findIndex((c: TemplateComponentData) => c.id === groupId);
+    if (groupIndex === -1) return;
+
+    const nextPages = deepClonePages(pages);
+    const group = nextPages[currentPageIndex].components[groupIndex];
+    const children: TemplateComponentData[] = Array.isArray(group.properties?.children)
+      ? group.properties.children
+      : [];
+
+    const childIdx = children.findIndex((c) => c.id === childId);
+    if (childIdx === -1) return;
+
+    const curChild = children[childIdx];
+    children[childIdx] = {
+      ...curChild,
+      ...updates,
+      properties: {
+        ...(curChild.properties || {}),
+        ...(updates.properties || {}),
+      },
+      position: {
+        ...(curChild.position || { x: 0, y: 0 }),
+        ...(updates.position || {}),
+      },
+      dimensions: {
+        ...(curChild.dimensions || { width: 10, height: 10 }),
+        ...(updates.dimensions || {}),
+      },
+      dataBinding: updates.dataBinding !== undefined ? updates.dataBinding : curChild.dataBinding,
+    };
+
+    group.properties = {
+      ...group.properties,
+      children,
+    };
+
+    if (recordHistory) {
+      set({
+        history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
+        future: [],
+        pages: nextPages,
+        saveStatus: "unsaved",
+      });
+    } else {
+      set({
+        pages: nextPages,
+        saveStatus: "unsaved",
+      });
+    }
+  },
+
   deleteComponent: (id) => {
-    const { pages, currentPageIndex, history, selectedComponentId } = get();
+    const { pages, currentPageIndex, history, selectedComponentId, selectedComponentIds } = get();
     const page = pages[currentPageIndex];
     if (!page) return;
 
     const nextPages = deepClonePages(pages);
     nextPages[currentPageIndex].components = nextPages[currentPageIndex].components.filter((c: TemplateComponentData) => c.id !== id);
 
+    const remainingIds = selectedComponentIds.filter((sId) => sId !== id);
     set({
       history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
       future: [],
       pages: nextPages,
-      selectedComponentId: selectedComponentId === id ? null : selectedComponentId,
+      selectedComponentIds: remainingIds,
+      selectedComponentId: selectedComponentId === id ? (remainingIds[0] || null) : selectedComponentId,
+      editingGroupChildId: null,
+      saveStatus: "unsaved",
+    });
+  },
+
+  deleteSelectedComponents: () => {
+    const { pages, currentPageIndex, history, selectedComponentIds, selectedComponentId } = get();
+    const page = pages[currentPageIndex];
+    if (!page) return;
+
+    const idsToDelete = selectedComponentIds.length > 0
+      ? selectedComponentIds
+      : selectedComponentId
+      ? [selectedComponentId]
+      : [];
+    if (idsToDelete.length === 0) return;
+
+    const nextPages = deepClonePages(pages);
+    nextPages[currentPageIndex].components = nextPages[currentPageIndex].components.filter(
+      (c: TemplateComponentData) => !idsToDelete.includes(c.id)
+    );
+
+    set({
+      history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
+      future: [],
+      pages: nextPages,
+      selectedComponentId: null,
+      selectedComponentIds: [],
+      editingGroupChildId: null,
       saveStatus: "unsaved",
     });
   },
@@ -506,17 +735,13 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
     const comp = page.components.find((c: TemplateComponentData) => c.id === id);
     if (!comp) return;
 
-    const newId = `comp-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-    const duplicated: TemplateComponentData = {
-      ...JSON.parse(JSON.stringify(comp)),
-      id: newId,
-      name: `${comp.name || comp.type} (Copy)`,
-      position: {
-        x: comp.position.x + 5,
-        y: comp.position.y + 5,
-      },
-      zIndex: comp.zIndex + 1,
+    const duplicated = cloneComponentWithFreshIds(comp, page.id);
+    duplicated.name = `${comp.name || comp.type} (Copy)`;
+    duplicated.position = {
+      x: Math.round((comp.position.x + 5) * 10) / 10,
+      y: Math.round((comp.position.y + 5) * 10) / 10,
     };
+    duplicated.zIndex = comp.zIndex + 1;
 
     const nextPages = deepClonePages(pages);
     nextPages[currentPageIndex].components.push(duplicated);
@@ -525,7 +750,154 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
       future: [],
       pages: nextPages,
-      selectedComponentId: newId,
+      selectedComponentId: duplicated.id,
+      selectedComponentIds: [duplicated.id],
+      editingGroupChildId: null,
+      saveStatus: "unsaved",
+    });
+  },
+
+  groupSelectedComponents: (groupName) => {
+    const { pages, currentPageIndex, history, selectedComponentIds } = get();
+    const page = pages[currentPageIndex];
+    if (!page || selectedComponentIds.length < 2) return;
+
+    const selectedComps = page.components
+      .filter((c: TemplateComponentData) => selectedComponentIds.includes(c.id))
+      .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+
+    if (selectedComps.length < 2) return;
+
+    const minX = Math.min(...selectedComps.map((c) => c.position.x));
+    const minY = Math.min(...selectedComps.map((c) => c.position.y));
+    const maxX = Math.max(...selectedComps.map((c) => c.position.x + c.dimensions.width));
+    const maxY = Math.max(...selectedComps.map((c) => c.position.y + c.dimensions.height));
+    const maxZ = selectedComps.reduce((max, c) => Math.max(max, c.zIndex || 0), 0);
+
+    const relativeChildren: TemplateComponentData[] = selectedComps.map((c, idx) => ({
+      ...JSON.parse(JSON.stringify(c)),
+      position: {
+        x: Math.round((c.position.x - minX) * 10) / 10,
+        y: Math.round((c.position.y - minY) * 10) / 10,
+      },
+      zIndex: idx,
+    }));
+
+    const groupId = generateCompId();
+    const groupComp: TemplateComponentData = {
+      id: groupId,
+      pageId: page.id || `page-${currentPageIndex + 1}`,
+      type: "group",
+      name: groupName?.trim() || `Group (${selectedComps.length} items)`,
+      position: {
+        x: Math.round(minX * 10) / 10,
+        y: Math.round(minY * 10) / 10,
+      },
+      dimensions: {
+        width: Math.max(5, Math.round((maxX - minX) * 10) / 10),
+        height: Math.max(5, Math.round((maxY - minY) * 10) / 10),
+      },
+      properties: {
+        children: relativeChildren,
+        showBorder: false,
+        borderStyle: "none",
+        borderWidth: 0,
+        backgroundColor: "transparent",
+      },
+      zIndex: maxZ,
+    };
+
+    const nextPages = deepClonePages(pages);
+    nextPages[currentPageIndex].components = nextPages[currentPageIndex].components.filter(
+      (c: TemplateComponentData) => !selectedComponentIds.includes(c.id)
+    );
+    nextPages[currentPageIndex].components.push(groupComp);
+
+    set({
+      history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
+      future: [],
+      pages: nextPages,
+      selectedComponentId: groupId,
+      selectedComponentIds: [groupId],
+      editingGroupChildId: null,
+      saveStatus: "unsaved",
+    });
+  },
+
+  ungroupComponent: (groupId) => {
+    const { pages, currentPageIndex, history } = get();
+    const page = pages[currentPageIndex];
+    if (!page) return;
+
+    const group = page.components.find((c: TemplateComponentData) => c.id === groupId);
+    if (!group || group.type !== "group") return;
+
+    const children: TemplateComponentData[] = Array.isArray(group.properties?.children)
+      ? group.properties.children
+      : [];
+
+    if (children.length === 0) return;
+
+    const restoredChildren: TemplateComponentData[] = children.map((child, idx) => ({
+      ...JSON.parse(JSON.stringify(child)),
+      id: child.id || generateCompId(),
+      pageId: group.pageId,
+      position: {
+        x: Math.max(0, Math.round((group.position.x + (child.position?.x || 0)) * 10) / 10),
+        y: Math.max(0, Math.round((group.position.y + (child.position?.y || 0)) * 10) / 10),
+      },
+      zIndex: (group.zIndex || 0) + idx,
+    }));
+
+    const nextPages = deepClonePages(pages);
+    nextPages[currentPageIndex].components = nextPages[currentPageIndex].components.filter(
+      (c: TemplateComponentData) => c.id !== groupId
+    );
+    nextPages[currentPageIndex].components.push(...restoredChildren);
+
+    const restoredIds = restoredChildren.map((c) => c.id);
+    set({
+      history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
+      future: [],
+      pages: nextPages,
+      selectedComponentIds: restoredIds,
+      selectedComponentId: restoredIds[0] || null,
+      editingGroupChildId: null,
+      saveStatus: "unsaved",
+    });
+  },
+
+  alignSelectedComponents: (alignment) => {
+    const { pages, currentPageIndex, history, selectedComponentIds } = get();
+    const page = pages[currentPageIndex];
+    if (!page || selectedComponentIds.length < 2) return;
+
+    const nextPages = deepClonePages(pages);
+    const targets = nextPages[currentPageIndex].components.filter((c) =>
+      selectedComponentIds.includes(c.id)
+    );
+    if (targets.length < 2) return;
+
+    const minX = Math.min(...targets.map((c) => c.position.x));
+    const minY = Math.min(...targets.map((c) => c.position.y));
+    const maxRight = Math.max(...targets.map((c) => c.position.x + c.dimensions.width));
+    const maxBottom = Math.max(...targets.map((c) => c.position.y + c.dimensions.height));
+    const centerX = (minX + maxRight) / 2;
+    const centerY = (minY + maxBottom) / 2;
+
+    for (const comp of targets) {
+      if (alignment === "left") comp.position.x = Math.round(minX * 10) / 10;
+      else if (alignment === "right") comp.position.x = Math.round((maxRight - comp.dimensions.width) * 10) / 10;
+      else if (alignment === "center") comp.position.x = Math.round((centerX - comp.dimensions.width / 2) * 10) / 10;
+      else if (alignment === "top") comp.position.y = Math.round(minY * 10) / 10;
+      else if (alignment === "bottom") comp.position.y = Math.round((maxBottom - comp.dimensions.height) * 10) / 10;
+      else if (alignment === "middle") comp.position.y = Math.round((centerY - comp.dimensions.height / 2) * 10) / 10;
+    }
+
+    set({
+      history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
+      future: [],
+      pages: nextPages,
       saveStatus: "unsaved",
     });
   },
@@ -590,6 +962,8 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       future: [deepClonePages(pages), ...future],
       pages: deepClonePages(previous),
       selectedComponentId: null,
+      selectedComponentIds: [],
+      editingGroupChildId: null,
       saveStatus: "unsaved",
     });
   },
@@ -606,6 +980,8 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       future: newFuture,
       pages: deepClonePages(next),
       selectedComponentId: null,
+      selectedComponentIds: [],
+      editingGroupChildId: null,
       saveStatus: "unsaved",
     });
   },
