@@ -15,6 +15,8 @@ import {
   HiOutlineBars3,
   HiOutlineXMark,
   HiOutlineBuildingOffice2,
+  HiOutlineTag,
+  HiOutlineSparkles,
 } from "react-icons/hi2";
 
 interface UserInfo {
@@ -77,6 +79,8 @@ export default function Navbar() {
     { href: "/patients", label: "Patients & Admissions", icon: HiOutlineUsers },
     { href: "/documents", label: "IPD Documents", icon: HiOutlineDocumentText },
     { href: "/admin/templates", label: "Template Builder", icon: HiOutlinePaintBrush },
+    { href: "/admin/tokens", label: "Dynamic Tokens", icon: HiOutlineTag },
+    { href: "/admin/prompts", label: "AI Prompts", icon: HiOutlineSparkles },
     { href: "/lab-generator", label: "Lab Generator", icon: HiOutlineBeaker },
   ];
 

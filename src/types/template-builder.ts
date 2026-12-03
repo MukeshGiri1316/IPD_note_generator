@@ -201,6 +201,56 @@ export interface TemplatePlaceholder {
   type?: "text" | "number" | "date" | "choice" | "list";
   options?: string[]; // for choice types
   description?: string;
+  wordLimit?: number;
+  sourceType?: "SYSTEM" | "AI";
+}
+
+export type TokenSourceType = "SYSTEM" | "AI";
+
+export interface DynamicTokenDTO {
+  id: string;
+  key: string;
+  title: string;
+  description?: string | null;
+  category: string;
+  sourceType: TokenSourceType;
+  dataType: "text" | "number" | "date" | "choice" | "list" | string;
+  wordLimit?: number | null;
+  options?: string[] | null;
+  fallback?: string | null;
+  isGlobal: boolean;
+  templateId?: string | null;
+  template?: { id: string; name: string } | null;
+  isBuiltIn: boolean;
+  isActive: boolean;
+  overrideWordLimit?: number | null;
+  customInstruction?: string | null;
+  isRequired?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AiPromptConfigDTO {
+  id: string;
+  key: string;
+  name: string;
+  baseSystemPrompt: string;
+  outputRules?: string | null;
+  temperature: number;
+  maxTokens: number;
+  updatedAt?: string;
+}
+
+export interface TemplatePromptDTO {
+  id?: string;
+  templateId: string;
+  clinicalFocus?: string | null;
+  tone?: string | null;
+  systemInstructions?: string | null;
+  userPromptTemplate: string;
+  includeBasePrompt: boolean;
+  isActive: boolean;
+  updatedAt?: string;
 }
 
 export interface SavedComponentData {

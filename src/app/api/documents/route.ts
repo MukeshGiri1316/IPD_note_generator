@@ -75,6 +75,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const {
       admissionId,
+      templateId,
       templateSlug = "discharge-summary",
       generatedContent,
       finalContent,
@@ -88,9 +89,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const template = await prisma.template.findUnique({
-      where: { slug: templateSlug },
-    });
+    const template = templateId
+      ? await prisma.template.findUnique({ where: { id: templateId } })
+      : await prisma.template.findUnique({ where: { slug: templateSlug } });
 
     if (!template) {
       return NextResponse.json({ error: "Template not found" }, { status: 404 });
@@ -106,7 +107,7 @@ export async function POST(request: NextRequest) {
           noteType: template.noteType || NoteType.DISCHARGE_SUMMARY,
           generatedContent: generatedContent as Prisma.InputJsonValue,
           finalContent: finalContent as Prisma.InputJsonValue,
-          templateVersion: template.version,
+          templateVersion: template.currentVersion || template.version,
           status: status as DocumentStatus,
         },
       });

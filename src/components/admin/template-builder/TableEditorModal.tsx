@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { TableProperties, TableCell } from "@/types/template-builder";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
+import TokenPicker from "./TokenPicker";
 import {
   FiCheck,
   FiX,
@@ -1382,33 +1383,23 @@ export default function TableEditorModal({
                         />
                       </div>
 
-                      {/* Quick Dynamic Token Dropdown */}
+                      {/* Searchable Dynamic Token Picker */}
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                           Insert Dynamic Token
                         </label>
-                        <select
-                          onChange={(e) => {
-                            if (!e.target.value) return;
+                        <TokenPicker
+                          mode="insert"
+                          compact
+                          buttonLabel="+ Search & Insert Token"
+                          showManageButton
+                          onSelect={(key) => {
                             const current = activeCell.content || "";
                             handleUpdateCell(selectedCellPos.row, selectedCellPos.col, {
-                              content: current ? `${current} {{ ${e.target.value} }}` : `{{ ${e.target.value} }}`,
+                              content: current ? `${current} {{ ${key} }}` : `{{ ${key} }}`,
                             });
-                            e.target.value = "";
                           }}
-                          className="w-full rounded-lg border border-blue-200 bg-blue-50/60 px-2 py-1 text-xs text-blue-900 focus:outline-none"
-                        >
-                          <option value="">-- Add Dynamic Token --</option>
-                          <option value="patient.name">Patient Name</option>
-                          <option value="admission.ipdNumber">IPD Number</option>
-                          <option value="patient.age">Age</option>
-                          <option value="patient.gender">Gender</option>
-                          <option value="admission.admissionDate">Admission Date</option>
-                          <option value="clinical.primaryDiagnosis">Primary Diagnosis</option>
-                          <option value="consultant.name">Consultant Name</option>
-                          <option value="vitals.bp">Blood Pressure</option>
-                          <option value="vitals.pulse">Pulse</option>
-                        </select>
+                        />
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { z } from "zod";
 import { TemplateComponentSchema } from "@/lib/validation/template-builder";
+import { syncTemplateTokenBindings } from "@/lib/tokens/token-service";
 
 const FullDraftSaveSchema = z.object({
   name: z.string().min(1).optional(),
@@ -93,6 +94,9 @@ export async function POST(
         }
       }
     });
+
+    // Sync TemplateTokenBinding records with all bound/referenced tokens in pages
+    await syncTemplateTokenBindings(templateId, validated.pages);
 
     // Return the fresh template state
     const updated = await prisma.template.findUnique({

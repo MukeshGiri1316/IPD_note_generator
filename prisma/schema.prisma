@@ -39,6 +39,11 @@ enum NoteType {
   DOCTOR_INITIAL_ASSESSMENT
 }
 
+enum TokenSourceType {
+  SYSTEM
+  AI
+}
+
 // ---------------------------------------------------------------------------
 // Models
 // ---------------------------------------------------------------------------
@@ -59,6 +64,9 @@ model User {
   createdTemplates   Template[]        @relation("TemplateCreatedBy")
   templateVersions   TemplateVersion[] @relation("TemplateVersionCreatedBy")
   savedComponents    SavedComponent[]  @relation("SavedComponentCreatedBy")
+  createdTokens      DynamicToken[]    @relation("TokenCreatedBy")
+  updatedPrompts     AiPromptConfig[]  @relation("PromptConfigUpdatedBy")
+  templatePrompts    TemplatePrompt[]  @relation("TemplatePromptUpdatedBy")
 }
 
 model Patient {
@@ -121,10 +129,13 @@ model Template {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  createdBy User?             @relation("TemplateCreatedBy", fields: [createdById], references: [id])
-  pages     TemplatePage[]
-  versions  TemplateVersion[]
-  documents Document[]
+  createdBy     User?                  @relation("TemplateCreatedBy", fields: [createdById], references: [id])
+  pages         TemplatePage[]
+  versions      TemplateVersion[]
+  documents     Document[]
+  boundTokens   DynamicToken[]         @relation("TemplateBoundTokens")
+  tokenBindings TemplateTokenBinding[]
+  promptConfig  TemplatePrompt?
 
   @@index([status])
   @@index([category])
@@ -280,4 +291,89 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([userId])
   @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Dynamic Token Registry & AI Prompt Orchestration
+// ---------------------------------------------------------------------------
+
+model DynamicToken {
+  id          String          @id @default(cuid())
+  key         String          @unique // e.g. "patient.name", "clinical.allergies"
+  title       String          // Human-readable title
+  description String?         @db.Text
+  category    String          @default("Clinical") // Patient, Admission, Clinical, Vitals, Hospital, Signatures, Repeating Lists, Custom
+  sourceType  TokenSourceType @default(AI) // SYSTEM (patient/admin data) or AI (LLM generated)
+  dataType    String          @default("text") // text, number, date, choice, list
+  wordLimit   Int?            // Max words for AI generation & overflow control
+  options     Json?           // Optional string[] choices e.g. ["Drug Allergy", "Food Allergy", "None"]
+  fallback    String?         // Default fallback when data missing
+  isGlobal    Boolean         @default(false) // Global tokens available to any template
+  templateId  String?         // If non-global, scoped specifically to this template
+  isBuiltIn   Boolean         @default(false)
+  isActive    Boolean         @default(true)
+  createdById String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  template  Template?              @relation("TemplateBoundTokens", fields: [templateId], references: [id], onDelete: SetNull)
+  createdBy User?                  @relation("TokenCreatedBy", fields: [createdById], references: [id])
+  bindings  TemplateTokenBinding[]
+
+  @@index([isGlobal])
+  @@index([templateId])
+  @@index([sourceType])
+  @@index([category])
+  @@index([isActive])
+}
+
+model TemplateTokenBinding {
+  id                String   @id @default(cuid())
+  templateId        String
+  tokenId           String
+  isRequired        Boolean  @default(false)
+  overrideWordLimit Int?
+  customInstruction String?  @db.Text
+  createdAt         DateTime @default(now())
+
+  template Template     @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  token    DynamicToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, tokenId])
+  @@index([templateId])
+  @@index([tokenId])
+}
+
+model AiPromptConfig {
+  id               String   @id @default(cuid())
+  key              String   @unique @default("default_ipd_base_prompt")
+  name             String   @default("Master IPD Clinical AI Base Prompt")
+  baseSystemPrompt String   @db.Text
+  outputRules      String?  @db.Text
+  temperature      Float    @default(0.35)
+  maxTokens        Int      @default(3000)
+  updatedById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  updatedBy User? @relation("PromptConfigUpdatedBy", fields: [updatedById], references: [id])
+}
+
+model TemplatePrompt {
+  id                 String   @id @default(cuid())
+  templateId         String   @unique
+  clinicalFocus      String?  // e.g. "Surgery OT Note", "ICU Initial Assessment"
+  tone               String?  @default("Clinical, objective, NABH-compliant")
+  systemInstructions String?  @db.Text // Template-specific directives
+  userPromptTemplate String   @db.Text // Custom template prompt body
+  includeBasePrompt  Boolean  @default(true)
+  isActive           Boolean  @default(true)
+  updatedById        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  template  Template @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  updatedBy User?    @relation("TemplatePromptUpdatedBy", fields: [updatedById], references: [id])
+
+  @@index([templateId])
 }

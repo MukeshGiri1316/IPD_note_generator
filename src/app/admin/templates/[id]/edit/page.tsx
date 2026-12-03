@@ -21,7 +21,7 @@ export default function TemplateEditorPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const { initTemplate } = useTemplateBuilderStore();
+  const { initTemplate, fetchAvailableTokens } = useTemplateBuilderStore();
 
   useEffect(() => {
     if (!templateId) return;
@@ -47,6 +47,7 @@ export default function TemplateEditorPage() {
         const data = await res.json();
         if (isMounted && data.template) {
           initTemplate(data.template);
+          fetchAvailableTokens(data.template.id);
         }
       } catch (err: any) {
         if (isMounted) {
@@ -64,7 +65,7 @@ export default function TemplateEditorPage() {
     return () => {
       isMounted = false;
     };
-  }, [templateId, initTemplate]);
+  }, [templateId, initTemplate, fetchAvailableTokens]);
 
   if (loading) {
     return (

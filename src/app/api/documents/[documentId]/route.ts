@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
 import { DocumentStatus, Prisma } from "@prisma/client";
+import { getTemplateTokenBindings } from "@/lib/tokens/token-service";
+import { isVisualBuilderTemplate } from "@/lib/template-builder/builder-doc-helper";
 
 interface RouteParams {
   params: Promise<{ documentId: string }>;
@@ -21,7 +23,16 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             patient: true,
           },
         },
-        template: true,
+        template: {
+          include: {
+            pages: { select: { id: true } },
+            versions: {
+              orderBy: { versionNumber: "desc" },
+              take: 1,
+              select: { versionNumber: true, snapshot: true },
+            },
+          },
+        },
         createdBy: {
           select: { name: true, email: true, role: true },
         },
@@ -43,7 +54,17 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Document not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ document });
+    const isBuilderTemplate = isVisualBuilderTemplate(document.template);
+    const boundTokens =
+      isBuilderTemplate && document.templateId
+        ? await getTemplateTokenBindings(document.templateId)
+        : null;
+
+    return NextResponse.json({
+      document,
+      isBuilderTemplate,
+      boundTokens,
+    });
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

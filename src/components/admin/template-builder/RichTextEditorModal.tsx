@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
+import TokenPicker from "./TokenPicker";
 import {
   RichTextRun,
   SUPPORTED_DATA_FIELDS,
@@ -766,26 +767,16 @@ export default function RichTextEditorModal() {
             <div className="h-6 w-px bg-slate-300 mx-0.5" />
 
             {/* Token Inserter */}
-            <select
-              onMouseDown={saveSelection}
-              onChange={(e) => {
-                handleInsertToken(e.target.value);
-                e.target.value = "";
-              }}
-              className="rounded-lg border border-blue-300 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 focus:outline-none max-w-[200px]"
-              title="Insert Dynamic Patient Token at cursor"
-            >
-              <option value="">+ Insert Dynamic Token</option>
-              {Object.entries(groupedFields).map(([cat, fields]) => (
-                <optgroup key={cat} label={cat}>
-                  {fields.map((f) => (
-                    <option key={f.key} value={f.key}>
-                      {f.label} ({f.key})
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+            <div className="min-w-[190px] max-w-[230px]">
+              <TokenPicker
+                mode="insert"
+                compact
+                buttonLabel="+ Insert Dynamic Token"
+                onBeforeOpen={saveSelection}
+                showManageButton
+                onSelect={(key) => handleInsertToken(key)}
+              />
+            </div>
 
             <button
               type="button"

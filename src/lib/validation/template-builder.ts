@@ -113,3 +113,39 @@ export const SavedComponentCreateSchema = z.object({
   description: z.string().max(300).optional(),
   component: z.any(),
 });
+
+export const DynamicTokenCreateSchema = z.object({
+  key: z.string().min(2, "Token key is required").max(120),
+  title: z.string().min(1, "Token title is required").max(150),
+  description: z.string().max(1000).nullable().optional(),
+  category: z.string().default("Clinical"),
+  sourceType: z.enum(["SYSTEM", "AI"]).default("AI"),
+  dataType: z.enum(["text", "number", "date", "choice", "list"]).default("text"),
+  wordLimit: z.number().int().positive().max(2000).nullable().optional(),
+  options: z.array(z.string()).nullable().optional(),
+  fallback: z.string().max(500).nullable().optional(),
+  isGlobal: z.boolean().default(false),
+  templateId: z.string().nullable().optional(),
+});
+
+export const DynamicTokenUpdateSchema = DynamicTokenCreateSchema.partial().extend({
+  isActive: z.boolean().optional(),
+});
+
+export const BasePromptUpdateSchema = z.object({
+  name: z.string().min(2).max(150).optional(),
+  baseSystemPrompt: z.string().min(20, "Base prompt must be at least 20 characters"),
+  outputRules: z.string().nullable().optional(),
+  temperature: z.number().min(0).max(1.5).optional(),
+  maxTokens: z.number().int().min(200).max(8000).optional(),
+});
+
+export const TemplatePromptUpsertSchema = z.object({
+  templateId: z.string().min(1),
+  clinicalFocus: z.string().max(200).nullable().optional(),
+  tone: z.string().max(200).nullable().optional(),
+  systemInstructions: z.string().max(4000).nullable().optional(),
+  userPromptTemplate: z.string().min(10, "User prompt template is required"),
+  includeBasePrompt: z.boolean().default(true),
+  isActive: z.boolean().default(true),
+});

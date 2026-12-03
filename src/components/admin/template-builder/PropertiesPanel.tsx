@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
+import TokenPicker from "./TokenPicker";
 import { SUPPORTED_DATA_FIELDS, TableCell, TemplateComponentData } from "@/types/template-builder";
 import TableEditorModal from "./TableEditorModal";
 import {
@@ -76,6 +77,7 @@ export default function PropertiesPanel() {
     category,
     description,
     placeholders,
+    availableTokens,
     setIsPlaceholderModalOpen,
     setIsSaveComponentModalOpen,
     setIsTextFormatterOpen,
@@ -805,32 +807,30 @@ export default function PropertiesPanel() {
               <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                 Data Field Token
               </label>
-              <select
+              <TokenPicker
+                mode="bind"
                 value={dataBinding.field || ""}
-                onChange={(e) => handleBindingChange("field", e.target.value)}
-                className="w-full rounded border border-blue-300 bg-white px-2 py-1 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-              >
-                <option value="">-- Select Field --</option>
-                {Object.entries(groupedFields).map(([cat, fields]) => (
-                  <optgroup key={cat} label={cat}>
-                    {fields.map((f) => (
-                      <option key={f.key} value={f.key}>
-                        {f.label} ({f.key})
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+                showManageButton
+                onSelect={(key, token) =>
+                  applyUpdate({
+                    dataBinding: {
+                      ...dataBinding,
+                      field: key,
+                      maxWords: dataBinding.maxWords || token?.wordLimit || undefined,
+                    },
+                  })
+                }
+              />
               <div className="flex items-center justify-between pt-1">
                 <span className="text-[10px] text-slate-500">
-                  Defined placeholders: {placeholders.length}
+                  Available tokens: {availableTokens.length || placeholders.length}
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsPlaceholderModalOpen(true)}
                   className="text-[10px] font-bold text-blue-600 hover:text-blue-800 hover:underline"
                 >
-                  + Manage Dynamic Fields
+                  + Manage Dynamic Tokens
                 </button>
               </div>
             </div>
@@ -1117,26 +1117,16 @@ export default function PropertiesPanel() {
                 <label className="text-[10px] font-semibold text-slate-600 block mb-1">
                   Embed Dynamic Token in Text
                 </label>
-                <select
-                  onChange={(e) => {
-                    if (!e.target.value) return;
+                <TokenPicker
+                  mode="insert"
+                  compact
+                  buttonLabel="+ Search & Embed Token"
+                  showManageButton
+                  onSelect={(key) => {
                     const cur = properties.content || "";
-                    handlePropChange("content", cur ? `${cur} {{ ${e.target.value} }}` : `{{ ${e.target.value} }}`);
-                    e.target.value = "";
+                    handlePropChange("content", cur ? `${cur} {{ ${key} }}` : `{{ ${key} }}`);
                   }}
-                  className="w-full rounded border border-blue-200 bg-white px-2 py-1 text-[11px]"
-                >
-                  <option value="">-- Choose Token to Embed --</option>
-                  {Object.entries(groupedFields).map(([cat, fields]) => (
-                    <optgroup key={cat} label={cat}>
-                      {fields.map((f) => (
-                        <option key={f.key} value={f.key}>
-                          {f.label} ({f.key})
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+                />
               </div>
             )}
 
@@ -1943,29 +1933,20 @@ export default function PropertiesPanel() {
                         {/* Token inserter */}
                         <div>
                           <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">
-                            Insert Patient Token
+                            Insert Patient / Dynamic Token
                           </label>
-                          <select
-                            onChange={(e) => {
-                              if (!e.target.value) return;
+                          <TokenPicker
+                            mode="insert"
+                            compact
+                            buttonLabel="+ Search & Insert Token"
+                            showManageButton
+                            onSelect={(key) => {
                               const cur = activeCell.content || "";
                               updateCellInTable(selectedCellPos.row, selectedCellPos.col, {
-                                content: cur ? `${cur} {{ ${e.target.value} }}` : `{{ ${e.target.value} }}`,
+                                content: cur ? `${cur} {{ ${key} }}` : `{{ ${key} }}`,
                               });
-                              e.target.value = "";
                             }}
-                            className="w-full rounded border border-blue-200 bg-white px-2 py-1 text-[11px]"
-                          >
-                            <option value="">-- Choose Data Token --</option>
-                            <option value="patient.name">Patient Name</option>
-                            <option value="admission.ipdNumber">IPD Number</option>
-                            <option value="patient.age">Age</option>
-                            <option value="patient.gender">Gender</option>
-                            <option value="admission.admissionDate">Admission Date</option>
-                            <option value="clinical.primaryDiagnosis">Primary Diagnosis</option>
-                            <option value="vitals.bp">Blood Pressure</option>
-                            <option value="vitals.pulse">Pulse Rate</option>
-                          </select>
+                          />
                         </div>
 
                         <div className="grid grid-cols-2 gap-2">

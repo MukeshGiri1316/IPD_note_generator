@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
+import {
+  getTemplateTokenBindings,
+  syncTemplateTokenBindings,
+} from "@/lib/tokens/token-service";
 
 export async function POST(
   request: NextRequest,
@@ -36,6 +40,10 @@ export async function POST(
       return NextResponse.json({ error: "Cannot publish a template with 0 pages" }, { status: 400 });
     }
 
+    // Ensure token bindings are synchronized before locking immutable version snapshot
+    await syncTemplateTokenBindings(templateId, template.pages);
+    const tokenBindings = await getTemplateTokenBindings(templateId);
+
     const nextVersionNumber = template.currentVersion + 1;
 
     // Build immutable snapshot JSON
@@ -47,6 +55,7 @@ export async function POST(
         category: template.category,
         version: nextVersionNumber,
       },
+      tokens: tokenBindings.allTokens,
       pages: template.pages.map((p) => ({
         id: p.id,
         pageNumber: p.pageNumber,

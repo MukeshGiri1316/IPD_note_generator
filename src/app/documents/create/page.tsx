@@ -5,9 +5,27 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import NoteEditorForm from "@/components/editor/NoteEditorForm";
+import BuilderTokenForm from "@/components/editor/BuilderTokenForm";
 import TemplatePreview from "@/components/preview/TemplatePreview";
+import BuilderTemplatePreview from "@/components/preview/BuilderTemplatePreview";
 import { TemplateProps, TEMPLATES } from "@/templates/registry";
+import { DynamicTokenDTO } from "@/types/template-builder";
 import { FiArrowLeft, FiLoader, FiZap, FiEdit3, FiFileText, FiSave } from "react-icons/fi";
+
+interface AvailableTemplateOption {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string | null;
+  category?: string | null;
+  isBuilderTemplate: boolean;
+  pageCount: number;
+  tokens?: {
+    all: DynamicTokenDTO[];
+    ai: DynamicTokenDTO[];
+    system: DynamicTokenDTO[];
+  } | null;
+}
 
 interface AdmissionDetail {
   id: string;
@@ -83,8 +101,13 @@ function CreateDocumentContent() {
 
   const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
   const [selectedAdmissionId, setSelectedAdmissionId] = useState(initialAdmissionId);
+  const [availableTemplates, setAvailableTemplates] = useState<AvailableTemplateOption[]>([]);
+  const [selectedBuilderTemplateId, setSelectedBuilderTemplateId] = useState<string | null>(null);
   const [selectedTemplateSlug, setSelectedTemplateSlug] = useState<string>("discharge-summary");
   const [admission, setAdmission] = useState<AdmissionDetail | null>(null);
+
+  const activeBuilderTemplate =
+    availableTemplates.find((t) => t.id === selectedBuilderTemplateId) || null;
 
   const [activeTab, setActiveTab] = useState<"editor" | "preview">("editor");
   const [isGenerating, setIsGenerating] = useState(false);
@@ -100,14 +123,25 @@ function CreateDocumentContent() {
   const [hasGenerated, setHasGenerated] = useState(false);
 
   // When template selection changes, update the content keys
-  const handleTemplateChange = (newSlug: string) => {
-    setSelectedTemplateSlug(newSlug);
+  const handleTemplateChange = (selectionValue: string) => {
     setHasGenerated(false);
     setSuccessBanner(null);
     setGenerationError(null);
-    const defaults = getDefaultContentForTemplate(newSlug);
+
+    if (selectionValue.startsWith("builder:")) {
+      const bId = selectionValue.replace("builder:", "");
+      const found = availableTemplates.find((t) => t.id === bId);
+      setSelectedBuilderTemplateId(bId);
+      if (found) setSelectedTemplateSlug(found.slug);
+      setAiContent({});
+      return;
+    }
+
+    setSelectedBuilderTemplateId(null);
+    setSelectedTemplateSlug(selectionValue);
+    const defaults = getDefaultContentForTemplate(selectionValue);
     if (admission) {
-      if (newSlug === "discharge-summary") {
+      if (selectionValue === "discharge-summary") {
         defaults.clinicalHistory = admission.clinicalHistory || "";
         defaults.examination = admission.examinationFindings || "";
       } else {
@@ -117,6 +151,46 @@ function CreateDocumentContent() {
     }
     setAiContent(defaults);
   };
+
+  // Load published & built-in templates for selection
+  useEffect(() => {
+    fetch("/api/documents/templates")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.templates)) {
+          setAvailableTemplates(data.templates);
+        }
+      })
+      .catch((err) => console.error("Error loading templates:", err));
+  }, []);
+
+  // Pre-fill deterministic SYSTEM tokens whenever a Visual Builder template + admission are active
+  useEffect(() => {
+    if (!selectedBuilderTemplateId || !selectedAdmissionId) return;
+    let active = true;
+    fetch("/api/documents/preview-builder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        templateId: selectedBuilderTemplateId,
+        admissionId: selectedAdmissionId,
+        values: {},
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.dataDictionary) return;
+        const stringified: Record<string, string> = {};
+        for (const [k, v] of Object.entries(data.dataDictionary)) {
+          stringified[k] = v === null || v === undefined ? "" : String(v);
+        }
+        setAiContent((prev) => ({ ...stringified, ...prev }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedBuilderTemplateId, selectedAdmissionId]);
 
   // Load recent admissions for selection
   useEffect(() => {
@@ -231,6 +305,7 @@ function CreateDocumentContent() {
         body: JSON.stringify({
           admissionId: selectedAdmissionId,
           templateSlug: selectedTemplateSlug,
+          ...(selectedBuilderTemplateId ? { templateId: selectedBuilderTemplateId } : {}),
         }),
       });
 
@@ -239,12 +314,21 @@ function CreateDocumentContent() {
         throw new Error(data.error || "Failed to generate note");
       }
 
-      setAiContent(data.content);
+      const normalizedContent: Record<string, string> = {};
+      if (data.content && typeof data.content === "object") {
+        for (const [k, v] of Object.entries(data.content)) {
+          normalizedContent[k] = v === null || v === undefined ? "" : String(v);
+        }
+      }
+
+      setAiContent(normalizedContent);
       setHasGenerated(true);
       const templateName =
-        TEMPLATES[selectedTemplateSlug]?.name || "Clinical document";
+        activeBuilderTemplate?.name ||
+        TEMPLATES[selectedTemplateSlug]?.name ||
+        "Clinical document";
       setSuccessBanner(
-        `✨ ${templateName} generated successfully! Review the populated sections below, edit any section, or click 'Live Preview'.`
+        `${templateName} generated successfully! Review the populated fields below, edit any token, or open 'A4 Document Preview'.`
       );
     } catch (err) {
       setGenerationError(
@@ -266,6 +350,7 @@ function CreateDocumentContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           admissionId: admission.id,
+          ...(selectedBuilderTemplateId ? { templateId: selectedBuilderTemplateId } : {}),
           templateSlug: selectedTemplateSlug,
           generatedContent: aiContent,
           finalContent: updatedContent,
@@ -353,15 +438,28 @@ function CreateDocumentContent() {
                 2. Select Document Paper / Template *
               </label>
               <select
-                value={selectedTemplateSlug}
+                value={selectedBuilderTemplateId ? `builder:${selectedBuilderTemplateId}` : selectedTemplateSlug}
                 onChange={(e) => handleTemplateChange(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm bg-white font-medium text-gray-800 focus:ring-blue-500 focus:border-blue-500"
               >
-                {TEMPLATE_OPTIONS.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
+                {availableTemplates.some((t) => t.isBuilderTemplate) && (
+                  <optgroup label="Published Visual Templates (Dynamic Tokens + AI Prompts)">
+                    {availableTemplates
+                      .filter((t) => t.isBuilderTemplate)
+                      .map((t) => (
+                        <option key={t.id} value={`builder:${t.id}`}>
+                          {t.name} ({t.tokens?.ai.length || 0} AI / {t.tokens?.system.length || 0} Sys tokens)
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
+                <optgroup label="Built-in Hospital Forms">
+                  {TEMPLATE_OPTIONS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
           </div>
@@ -412,8 +510,8 @@ function CreateDocumentContent() {
                       <FiZap className="w-4 h-4" />
                       <span>
                         {hasGenerated
-                          ? `Regenerate Full ${TEMPLATES[selectedTemplateSlug]?.name || "Note"}`
-                          : `Generate ${TEMPLATES[selectedTemplateSlug]?.name || "Draft"} with AI`}
+                          ? `Regenerate Full ${activeBuilderTemplate?.name || TEMPLATES[selectedTemplateSlug]?.name || "Note"}`
+                          : `Generate ${activeBuilderTemplate?.name || TEMPLATES[selectedTemplateSlug]?.name || "Draft"} with AI`}
                       </span>
                     </>
                   )}
@@ -476,19 +574,69 @@ function CreateDocumentContent() {
 
             <div className="p-6">
               {activeTab === "editor" ? (
-                <NoteEditorForm
-                  key={`${selectedTemplateSlug}-${hasGenerated ? "has-gen" : "initial"}`}
-                  admissionId={admission.id}
-                  templateSlug={selectedTemplateSlug}
-                  initialContent={aiContent}
-                  onChangeContent={(updated) => setAiContent(updated)}
-                  onSaveDraft={handleSaveDraft}
-                  onPreview={(updated) => {
-                    setAiContent(updated);
-                    setActiveTab("preview");
-                  }}
-                  isSaving={isSaving}
-                />
+                activeBuilderTemplate ? (
+                  <BuilderTokenForm
+                    templateId={activeBuilderTemplate.id}
+                    admissionId={admission.id}
+                    aiTokens={activeBuilderTemplate.tokens?.ai || []}
+                    systemTokens={activeBuilderTemplate.tokens?.system || []}
+                    values={aiContent}
+                    onChangeValues={(updated) => setAiContent(updated)}
+                    onSaveDraft={handleSaveDraft}
+                    onPreview={(updated) => {
+                      setAiContent(updated);
+                      setActiveTab("preview");
+                    }}
+                    isSaving={isSaving}
+                  />
+                ) : (
+                  <NoteEditorForm
+                    key={`${selectedTemplateSlug}-${hasGenerated ? "has-gen" : "initial"}`}
+                    admissionId={admission.id}
+                    templateSlug={selectedTemplateSlug}
+                    initialContent={aiContent}
+                    onChangeContent={(updated) => setAiContent(updated)}
+                    onSaveDraft={handleSaveDraft}
+                    onPreview={(updated) => {
+                      setAiContent(updated);
+                      setActiveTab("preview");
+                    }}
+                    isSaving={isSaving}
+                  />
+                )
+              ) : activeBuilderTemplate ? (
+                <div>
+                  <div className="mb-4 flex items-center justify-between">
+                    <p className="text-xs text-gray-500">
+                      Live A4 render using bound dynamic tokens &amp; Admin template layout.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("editor")}
+                      className="px-3 py-1.5 border border-gray-300 rounded text-xs font-medium text-gray-700 hover:bg-gray-50"
+                    >
+                      ← Back to Editing
+                    </button>
+                  </div>
+
+                  <BuilderTemplatePreview
+                    templateId={activeBuilderTemplate.id}
+                    admissionId={admission.id}
+                    values={aiContent}
+                  />
+
+                  <div className="mt-6 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveDraft(aiContent)}
+                      disabled={isSaving}
+                      className="inline-flex items-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-semibold disabled:opacity-50 transition-colors"
+                    >
+                      <FiSave className="w-4 h-4" />
+                      <span>{isSaving ? "Saving..." : "Save and Finalize Draft"}</span>
+                    </button>
+                  </div>
+                </div>
               ) : (
                 templateProps && (
                   <div>

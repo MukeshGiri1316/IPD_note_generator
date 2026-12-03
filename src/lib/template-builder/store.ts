@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { TemplateComponentData, TemplatePageData, TemplatePlaceholder } from "@/types/template-builder";
+import { DynamicTokenDTO, TemplateComponentData, TemplatePageData, TemplatePlaceholder } from "@/types/template-builder";
 
 export interface TemplateBuilderState {
   // Template metadata
@@ -10,6 +10,8 @@ export interface TemplateBuilderState {
   status: string;
   currentVersion: number;
   placeholders: TemplatePlaceholder[];
+  availableTokens: DynamicTokenDTO[];
+  tokensLoading: boolean;
 
   // Pages & components
   pages: TemplatePageData[];
@@ -43,6 +45,8 @@ export interface TemplateBuilderState {
   // Actions
   initTemplate: (template: any) => void;
   setTemplateMeta: (meta: { name?: string; description?: string; category?: string; status?: string; currentVersion?: number }) => void;
+  setAvailableTokens: (tokens: DynamicTokenDTO[]) => void;
+  fetchAvailableTokens: (templateId?: string) => Promise<void>;
   addPlaceholder: (placeholder: TemplatePlaceholder) => void;
   updatePlaceholder: (key: string, updates: Partial<TemplatePlaceholder>) => void;
   deletePlaceholder: (key: string) => void;
@@ -117,6 +121,8 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
   status: "DRAFT",
   currentVersion: 1,
   placeholders: [],
+  availableTokens: [],
+  tokensLoading: false,
 
   pages: [
     {
@@ -214,6 +220,29 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       saveStatus: "saved",
       lastSavedAt: new Date(),
     });
+  },
+
+  setAvailableTokens: (tokens) => set({ availableTokens: tokens }),
+
+  fetchAvailableTokens: async (overrideTemplateId) => {
+    const targetId = overrideTemplateId || get().templateId;
+    if (!targetId) return;
+    set({ tokensLoading: true });
+    try {
+      const res = await fetch(
+        `/api/admin/tokens?templateId=${encodeURIComponent(targetId)}&includeGlobal=true&all=true`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.tokens)) {
+          set({ availableTokens: data.tokens });
+        }
+      }
+    } catch {
+      // Keep fallback placeholders/SUPPORTED_DATA_FIELDS silently
+    } finally {
+      set({ tokensLoading: false });
+    }
   },
 
   addPlaceholder: (placeholder) => {

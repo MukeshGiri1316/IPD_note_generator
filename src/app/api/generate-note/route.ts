@@ -6,6 +6,8 @@ import {
   generateDischargeSummary,
   generateDoctorInitialAssessment,
 } from "@/lib/ai/generate-note";
+import { generateNoteForBuilderTemplate } from "@/lib/ai/generate-builder-note";
+import { isVisualBuilderTemplate } from "@/lib/template-builder/builder-doc-helper";
 import { DischargeSummaryInput } from "@/lib/ai/prompts/discharge-summary";
 import { DoctorInitialAssessmentInput } from "@/lib/ai/prompts/doctor-initial-assessment";
 
@@ -13,7 +15,12 @@ export async function POST(request: NextRequest) {
   try {
     const session = await requireSession();
     const body = await request.json();
-    const { admissionId, templateSlug = "discharge-summary" } = body;
+    const {
+      admissionId,
+      templateSlug = "discharge-summary",
+      templateId,
+      customInstruction,
+    } = body;
 
     if (!admissionId) {
       return NextResponse.json({ error: "admissionId is required" }, { status: 400 });
@@ -26,6 +33,50 @@ export async function POST(request: NextRequest) {
 
     if (!admission) {
       return NextResponse.json({ error: "Admission not found" }, { status: 404 });
+    }
+
+    // Check if generating for a Visual Builder Template
+    if (templateId) {
+      const builderTemplate = await prisma.template.findUnique({
+        where: { id: templateId },
+        include: {
+          pages: { take: 1, select: { id: true } },
+          versions: { orderBy: { versionNumber: "desc" }, take: 1 },
+        },
+      });
+
+      if (builderTemplate && isVisualBuilderTemplate(builderTemplate)) {
+        const result = await generateNoteForBuilderTemplate({
+          templateId: builderTemplate.id,
+          admissionId,
+          customInstruction,
+        });
+
+        await createAuditLog({
+          userId: session.userId,
+          action: "AI_GENERATE_BUILDER_NOTE",
+          entityType: "Admission",
+          entityId: admissionId,
+          metadata: {
+            templateId: builderTemplate.id,
+            templateName: builderTemplate.name,
+            aiTokenCount: result.aiTokens.length,
+            systemTokenCount: result.systemTokens.length,
+          },
+        });
+
+        return NextResponse.json({
+          success: true,
+          isBuilderTemplate: true,
+          content: result.contentDictionary,
+          aiContent: result.aiContent,
+          systemContent: result.systemContent,
+          tokens: {
+            ai: result.aiTokens,
+            system: result.systemTokens,
+          },
+        });
+      }
     }
 
     const isDoctorAssessment = templateSlug === "doctor-initial-assessment";

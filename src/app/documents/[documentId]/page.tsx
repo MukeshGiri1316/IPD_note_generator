@@ -4,8 +4,11 @@ import React, { useState, useEffect, useCallback, use } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import NoteEditorForm from "@/components/editor/NoteEditorForm";
+import BuilderTokenForm from "@/components/editor/BuilderTokenForm";
 import TemplatePreview from "@/components/preview/TemplatePreview";
+import BuilderTemplatePreview from "@/components/preview/BuilderTemplatePreview";
 import { TemplateProps } from "@/templates/registry";
+import { DynamicTokenDTO } from "@/types/template-builder";
 import { FiDownload, FiCheckCircle, FiFileText, FiEdit3, FiClock } from "react-icons/fi";
 
 interface DocumentDetail {
@@ -65,6 +68,12 @@ export default function DocumentDetailPage({ params }: PageProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [isBuilderTemplate, setIsBuilderTemplate] = useState(false);
+  const [boundTokens, setBoundTokens] = useState<{
+    allTokens: DynamicTokenDTO[];
+    aiTokens: DynamicTokenDTO[];
+    systemTokens: DynamicTokenDTO[];
+  } | null>(null);
 
   // Fetch document details
   const fetchDoc = useCallback(async () => {
@@ -74,6 +83,8 @@ export default function DocumentDetailPage({ params }: PageProps) {
       if (!res.ok) throw new Error("Document not found");
       const data = await res.json();
       setDoc(data.document);
+      setIsBuilderTemplate(Boolean(data.isBuilderTemplate));
+      setBoundTokens(data.boundTokens || null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error loading document");
     } finally {
@@ -168,7 +179,11 @@ export default function DocumentDetailPage({ params }: PageProps) {
       const isDoctorAssessment =
         doc.template?.slug === "doctor-initial-assessment" ||
         doc.noteType === "DOCTOR_INITIAL_ASSESSMENT";
-      const prefix = isDoctorAssessment ? "Doctor_Initial_Assessment" : "Discharge_Summary";
+      const prefix = isBuilderTemplate && doc.template?.name
+        ? doc.template.name.replace(/[^a-zA-Z0-9]+/g, "_")
+        : isDoctorAssessment
+        ? "Doctor_Initial_Assessment"
+        : "Discharge_Summary";
 
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
@@ -361,33 +376,66 @@ export default function DocumentDetailPage({ params }: PageProps) {
 
           <div className="p-6">
             {activeTab === "preview" && (
-              <TemplatePreview
-                props={templateProps}
-                templateSlug={templateSlug}
-                onDownloadPdf={handleDownloadPdf}
-                isDownloadingPdf={isDownloadingPdf}
-              />
+              isBuilderTemplate && doc.template?.id ? (
+                <BuilderTemplatePreview
+                  templateId={doc.template.id}
+                  admissionId={doc.admission.id}
+                  values={(doc.finalContent as Record<string, unknown>) || {}}
+                  onDownloadPdf={handleDownloadPdf}
+                  isDownloadingPdf={isDownloadingPdf}
+                />
+              ) : (
+                <TemplatePreview
+                  props={templateProps}
+                  templateSlug={templateSlug}
+                  onDownloadPdf={handleDownloadPdf}
+                  isDownloadingPdf={isDownloadingPdf}
+                />
+              )
             )}
 
             {activeTab === "editor" && !isApproved && (
-              <NoteEditorForm
-                admissionId={doc.admission.id}
-                templateSlug={templateSlug}
-                initialContent={(doc.finalContent as Record<string, string>) || {}}
-                onChangeContent={(updated) => {
-                  setDoc((prev) =>
-                    prev ? { ...prev, finalContent: updated } : null
-                  );
-                }}
-                onSaveDraft={handleSaveDraft}
-                onPreview={(updated) => {
-                  setDoc((prev) =>
-                    prev ? { ...prev, finalContent: updated } : null
-                  );
-                  setActiveTab("preview");
-                }}
-                isSaving={isSaving}
-              />
+              isBuilderTemplate && doc.template?.id ? (
+                <BuilderTokenForm
+                  templateId={doc.template.id}
+                  admissionId={doc.admission.id}
+                  aiTokens={boundTokens?.aiTokens || []}
+                  systemTokens={boundTokens?.systemTokens || []}
+                  values={(doc.finalContent as Record<string, string>) || {}}
+                  onChangeValues={(updated) => {
+                    setDoc((prev) =>
+                      prev ? { ...prev, finalContent: updated } : null
+                    );
+                  }}
+                  onSaveDraft={handleSaveDraft}
+                  onPreview={(updated) => {
+                    setDoc((prev) =>
+                      prev ? { ...prev, finalContent: updated } : null
+                    );
+                    setActiveTab("preview");
+                  }}
+                  isSaving={isSaving}
+                />
+              ) : (
+                <NoteEditorForm
+                  admissionId={doc.admission.id}
+                  templateSlug={templateSlug}
+                  initialContent={(doc.finalContent as Record<string, string>) || {}}
+                  onChangeContent={(updated) => {
+                    setDoc((prev) =>
+                      prev ? { ...prev, finalContent: updated } : null
+                    );
+                  }}
+                  onSaveDraft={handleSaveDraft}
+                  onPreview={(updated) => {
+                    setDoc((prev) =>
+                      prev ? { ...prev, finalContent: updated } : null
+                    );
+                    setActiveTab("preview");
+                  }}
+                  isSaving={isSaving}
+                />
+              )
             )}
 
             {activeTab === "versions" && (
