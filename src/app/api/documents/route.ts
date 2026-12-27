@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 import { DocumentStatus, NoteType, Prisma } from "@prisma/client";
 import { ensureDefaultTemplates } from "@/lib/seed-template";
 
@@ -132,6 +133,8 @@ export async function POST(request: NextRequest) {
       entityId: document.id,
       metadata: { admissionId, status: document.status },
     });
+
+    invalidateCacheTags(CACHE_TAGS.DASHBOARD, CACHE_TAGS.DOCUMENTS);
 
     return NextResponse.json({ success: true, document }, { status: 201 });
   } catch (error) {

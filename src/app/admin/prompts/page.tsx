@@ -1,8 +1,17 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import Navbar from "@/components/Navbar";
+import {
+  QUERY_KEYS,
+  useAdminTemplatesQuery,
+  usePromptConfigQuery,
+  useTemplatePromptQuery,
+} from "@/lib/queries/useAppQueries";
+import { Loader } from "@/components/ui/Loader";
+import { StatusBar, useFeedback } from "@/components/ui/StatusFeedbackProvider";
 import {
   AiPromptConfigDTO,
   DynamicTokenDTO,
@@ -101,8 +110,10 @@ interface TemplateListItem {
 }
 
 export default function AdminPromptsPage() {
+  const queryClient = useQueryClient();
+  const feedback = useFeedback();
+
   const [activeTab, setActiveTab] = useState<"template" | "base">("template");
-  const [templates, setTemplates] = useState<TemplateListItem[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
 
   // Base Prompt state
@@ -122,15 +133,7 @@ export default function AdminPromptsPage() {
   const [includeBasePrompt, setIncludeBasePrompt] = useState(true);
   const [savingTemplate, setSavingTemplate] = useState(false);
 
-  // Bound Tokens for selected template
-  const [aiTokens, setAiTokens] = useState<DynamicTokenDTO[]>([]);
-  const [systemTokens, setSystemTokens] = useState<DynamicTokenDTO[]>([]);
-
   // Live assembled preview
-  const [assembledPreview, setAssembledPreview] = useState<{
-    systemPrompt: string;
-    userPrompt: string;
-  } | null>(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [showExampleModal, setShowExampleModal] = useState(false);
   const [selectedExampleId, setSelectedExampleId] = useState<string>(EXAMPLE_TEMPLATE_PROMPTS[0].id);
@@ -139,67 +142,56 @@ export default function AdminPromptsPage() {
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
-  // Initial load: Base Prompt + Templates
-  useEffect(() => {
-    Promise.all([fetch("/api/admin/prompts"), fetch("/api/admin/templates")])
-      .then(async ([pRes, tRes]) => {
-        if (pRes.ok) {
-          const pData = await pRes.json();
-          if (pData.baseConfig) {
-            setBaseConfig(pData.baseConfig);
-            setBaseSystemPrompt(pData.baseConfig.baseSystemPrompt || "");
-            setOutputRules(pData.baseConfig.outputRules || "");
-            setTemperature(pData.baseConfig.temperature ?? 0.35);
-            setMaxTokens(pData.baseConfig.maxTokens ?? 3000);
-          }
-        }
-        if (tRes.ok) {
-          const tData = await tRes.json();
-          const list: TemplateListItem[] = tData.templates || [];
-          setTemplates(list);
-          if (list.length > 0) {
-            setSelectedTemplateId(list[0].id);
-          }
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  const loadTemplatePromptAndTokens = useCallback(async (tplId: string) => {
-    if (!tplId) return;
-    try {
-      setErrorBanner(null);
-      const res = await fetch(`/api/admin/prompts?templateId=${encodeURIComponent(tplId)}&preview=true`);
-      if (!res.ok) throw new Error("Failed to load template prompt & tokens");
-      const data = await res.json();
-
-      if (data.templatePrompt) {
-        setTemplatePrompt(data.templatePrompt);
-        setClinicalFocus(data.templatePrompt.clinicalFocus || "");
-        setTone(data.templatePrompt.tone || "Clinical, objective, NABH-compliant");
-        setSystemInstructions(data.templatePrompt.systemInstructions || "");
-        setUserPromptTemplate(data.templatePrompt.userPromptTemplate || "");
-        setIncludeBasePrompt(data.templatePrompt.includeBasePrompt !== false);
-      }
-
-      if (data.boundTokens) {
-        setAiTokens(data.boundTokens.aiTokens || []);
-        setSystemTokens(data.boundTokens.systemTokens || []);
-      }
-
-      if (data.assembledPreview) {
-        setAssembledPreview(data.assembledPreview);
-      }
-    } catch (err: any) {
-      setErrorBanner(err.message);
-    }
-  }, []);
+  const { data: basePromptData } = usePromptConfigQuery();
+  const { data: templatesData } = useAdminTemplatesQuery();
+  const templates: TemplateListItem[] = templatesData?.templates || [];
 
   useEffect(() => {
-    if (selectedTemplateId) {
-      loadTemplatePromptAndTokens(selectedTemplateId);
+    if (basePromptData?.baseConfig) {
+      setBaseConfig(basePromptData.baseConfig);
+      setBaseSystemPrompt(basePromptData.baseConfig.baseSystemPrompt || "");
+      setOutputRules(basePromptData.baseConfig.outputRules || "");
+      setTemperature(basePromptData.baseConfig.temperature ?? 0.35);
+      setMaxTokens(basePromptData.baseConfig.maxTokens ?? 3000);
     }
-  }, [selectedTemplateId, loadTemplatePromptAndTokens]);
+  }, [basePromptData]);
+
+  useEffect(() => {
+    if (!selectedTemplateId && templates.length > 0) {
+      setSelectedTemplateId(templates[0].id);
+    }
+  }, [selectedTemplateId, templates]);
+
+  const {
+    data: templatePromptData,
+    isFetching: loadingTemplatePrompt,
+    error: templatePromptError,
+  } = useTemplatePromptQuery(selectedTemplateId);
+
+  const aiTokens: DynamicTokenDTO[] = templatePromptData?.boundTokens?.aiTokens || [];
+  const systemTokens: DynamicTokenDTO[] = templatePromptData?.boundTokens?.systemTokens || [];
+  const assembledPreview: { systemPrompt: string; userPrompt: string } | null =
+    templatePromptData?.assembledPreview || null;
+
+  useEffect(() => {
+    if (!templatePromptData?.templatePrompt) return;
+    setTemplatePrompt(templatePromptData.templatePrompt);
+    setClinicalFocus(templatePromptData.templatePrompt.clinicalFocus || "");
+    setTone(templatePromptData.templatePrompt.tone || "Clinical, objective, NABH-compliant");
+    setSystemInstructions(templatePromptData.templatePrompt.systemInstructions || "");
+    setUserPromptTemplate(templatePromptData.templatePrompt.userPromptTemplate || "");
+    setIncludeBasePrompt(templatePromptData.templatePrompt.includeBasePrompt !== false);
+  }, [templatePromptData]);
+
+  useEffect(() => {
+    if (templatePromptError) {
+      setErrorBanner(
+        templatePromptError instanceof Error
+          ? templatePromptError.message
+          : "Failed to load template prompt"
+      );
+    }
+  }, [templatePromptError]);
 
   const handleSaveBasePrompt = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -224,17 +216,31 @@ export default function AdminPromptsPage() {
       if (!res.ok) throw new Error(data.error || "Failed to save base prompt");
 
       setBaseConfig(data.baseConfig);
-      setStatusBanner("Master Base Prompt saved and active for all AI generations.");
-      if (selectedTemplateId) loadTemplatePromptAndTokens(selectedTemplateId);
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.promptsConfig });
+      if (selectedTemplateId) {
+        await queryClient.invalidateQueries({
+          queryKey: QUERY_KEYS.templatePrompt(selectedTemplateId),
+        });
+      }
+      const msg = "Master Base Prompt saved and active for all AI generations.";
+      setStatusBanner(msg);
+      feedback.success(msg);
     } catch (err: any) {
       setErrorBanner(err.message);
+      feedback.error(err.message);
     } finally {
       setSavingBase(false);
     }
   };
 
   const handleResetBasePrompt = async () => {
-    if (!confirm("Reset the Master Base Prompt back to the recommended clinical baseline?")) {
+    const ok = await feedback.confirm({
+      title: "Reset Master Base Prompt",
+      message: "Reset the Master Base Prompt back to the recommended clinical baseline?",
+      confirmText: "Reset to Default",
+      variant: "warning",
+    });
+    if (!ok) {
       return;
     }
     try {
@@ -251,9 +257,18 @@ export default function AdminPromptsPage() {
       setOutputRules(data.baseConfig.outputRules || "");
       setTemperature(data.baseConfig.temperature);
       setMaxTokens(data.baseConfig.maxTokens);
-      setStatusBanner("Master Base Prompt reset to recommended hospital default.");
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.promptsConfig });
+      if (selectedTemplateId) {
+        await queryClient.invalidateQueries({
+          queryKey: QUERY_KEYS.templatePrompt(selectedTemplateId),
+        });
+      }
+      const msg = "Master Base Prompt reset to recommended hospital default.";
+      setStatusBanner(msg);
+      feedback.info(msg);
     } catch (err: any) {
       setErrorBanner(err.message);
+      feedback.error(err.message);
     } finally {
       setSavingBase(false);
     }
@@ -287,10 +302,15 @@ export default function AdminPromptsPage() {
       if (!res.ok) throw new Error(data.error || "Failed to save template prompt");
 
       setTemplatePrompt(data.templatePrompt);
-      setStatusBanner("Template prompt saved! Refreshing assembled preview...");
-      await loadTemplatePromptAndTokens(selectedTemplateId);
+      await queryClient.invalidateQueries({
+        queryKey: QUERY_KEYS.templatePrompt(selectedTemplateId),
+      });
+      const msg = "Template prompt saved and preview refreshed.";
+      setStatusBanner(msg);
+      feedback.success(msg);
     } catch (err: any) {
       setErrorBanner(err.message);
+      feedback.error(err.message);
     } finally {
       setSavingTemplate(false);
     }
@@ -369,15 +389,29 @@ export default function AdminPromptsPage() {
         </div>
 
         {statusBanner && (
-          <div className="mb-5 rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs font-semibold text-emerald-800 flex items-center gap-2">
-            <FiCheck className="w-4 h-4 text-emerald-600" />
-            <span>{statusBanner}</span>
-          </div>
+          <StatusBar
+            variant="success"
+            message={statusBanner}
+            durationMs={4500}
+            onDismiss={() => setStatusBanner(null)}
+            className="mb-5"
+          />
         )}
 
         {errorBanner && (
-          <div className="mb-5 rounded-xl bg-red-50 border border-red-200 p-3.5 text-xs font-semibold text-red-700">
-            {errorBanner}
+          <StatusBar
+            variant="error"
+            critical
+            title="Prompt configuration error"
+            message={errorBanner}
+            onDismiss={() => setErrorBanner(null)}
+            className="mb-5"
+          />
+        )}
+
+        {loadingTemplatePrompt && (
+          <div className="mb-4">
+            <Loader variant="inline" size="xs" label="Loading template prompt and bound tokens..." />
           </div>
         )}
 

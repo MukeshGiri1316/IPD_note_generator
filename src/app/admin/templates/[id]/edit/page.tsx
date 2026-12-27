@@ -3,7 +3,9 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
+import { PageSkeleton } from "@/components/ui/Skeleton";
 import EditorHeader from "@/components/admin/template-builder/EditorHeader";
+import GlobalFormatToolbar from "@/components/admin/template-builder/GlobalFormatToolbar";
 import EditorSidebar from "@/components/admin/template-builder/EditorSidebar";
 import CanvasContainer from "@/components/admin/template-builder/CanvasContainer";
 import PropertiesPanel from "@/components/admin/template-builder/PropertiesPanel";
@@ -11,7 +13,8 @@ import AssetLibraryModal from "@/components/admin/template-builder/AssetLibraryM
 import PreviewModal from "@/components/admin/template-builder/PreviewModal";
 import SaveComponentModal from "@/components/admin/template-builder/SaveComponentModal";
 import PlaceholdersModal from "@/components/admin/template-builder/PlaceholdersModal";
-import RichTextEditorModal from "@/components/admin/template-builder/RichTextEditorModal";
+import PageSettingsModal from "@/components/admin/template-builder/PageSettingsModal";
+import CardBoxModal from "@/components/admin/template-builder/CardBoxModal";
 
 export default function TemplateEditorPage() {
   const params = useParams();
@@ -68,15 +71,7 @@ export default function TemplateEditorPage() {
   }, [templateId, initTemplate, fetchAvailableTokens]);
 
   if (loading) {
-    return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center bg-slate-100">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
-        <h2 className="mt-4 text-sm font-semibold text-slate-700">
-          Loading Template Studio...
-        </h2>
-        <p className="text-xs text-slate-400">Loading pages, components, and bindings</p>
-      </div>
-    );
+    return <PageSkeleton layout="editor" />;
   }
 
   if (error) {
@@ -100,12 +95,15 @@ export default function TemplateEditorPage() {
       {/* Top Studio Header */}
       <EditorHeader />
 
+      {/* Global MS Word-Style Text & Typography Formatting Bar */}
+      <GlobalFormatToolbar />
+
       {/* Main Studio Workspace */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left Elements & Data Palette */}
         <EditorSidebar />
 
-        {/* Center Konva A4 Canvas */}
+        {/* Center Konva Canvas */}
         <CanvasContainer />
 
         {/* Right Properties & Binding Inspector */}
@@ -113,11 +111,12 @@ export default function TemplateEditorPage() {
       </div>
 
       {/* Modals */}
-      <AssetLibraryModal />
       <PreviewModal />
       <SaveComponentModal />
       <PlaceholdersModal />
-      <RichTextEditorModal />
+      <PageSettingsModal />
+      <CardBoxModal />
+      <AssetLibraryModal />
     </div>
   );
 }

@@ -14,7 +14,45 @@ export type ComponentType =
   | "signature"
   | "checkbox"
   | "ruled-lines"
-  | "group";
+  | "group"
+  | "card";
+
+export type PaperSizeId = "A4" | "A3" | "A5" | "B5" | "LETTER" | "LEGAL" | "CUSTOM";
+
+export interface PaperSizePreset {
+  id: Exclude<PaperSizeId, "CUSTOM">;
+  label: string;
+  width: number; // mm (portrait)
+  height: number; // mm (portrait)
+  description: string;
+}
+
+export const PAPER_SIZE_PRESETS: PaperSizePreset[] = [
+  { id: "A4", label: "A4", width: 210, height: 297, description: "Standard Hospital Form" },
+  { id: "A3", label: "A3", width: 297, height: 420, description: "Large Clinical Chart" },
+  { id: "A5", label: "A5", width: 148, height: 210, description: "Compact Rx / Slip" },
+  { id: "B5", label: "B5", width: 176, height: 250, description: "Medium Ward Sheet" },
+  { id: "LETTER", label: "Letter", width: 216, height: 279, description: "US Letter (8.5×11 in)" },
+  { id: "LEGAL", label: "Legal", width: 216, height: 356, description: "US Legal (8.5×14 in)" },
+];
+
+export interface PageMetadata {
+  paperSize?: PaperSizeId;
+  orientation?: "portrait" | "landscape";
+  marginTop?: number;
+  marginRight?: number;
+  marginBottom?: number;
+  marginLeft?: number;
+  showMarginGuides?: boolean;
+  pageBorder?: {
+    enabled?: boolean;
+    color?: string;
+    width?: number;
+    style?: "solid" | "dashed" | "double";
+    inset?: number;
+  };
+  [key: string]: unknown;
+}
 
 export interface ComponentPosition {
   x: number; // in mm
@@ -106,9 +144,17 @@ export interface TableCell {
   assetId?: string;
   align?: "left" | "center" | "right";
   fontWeight?: "normal" | "bold";
+  fontStyle?: "normal" | "italic";
+  textDecoration?: "none" | "underline";
+  fontFamily?: string;
   fontSize?: number;
   color?: string;
   backgroundColor?: string;
+  // 4-side padding in mm
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
   // Merging controls
   colSpan?: number; // Spans across multiple columns
   rowSpan?: number; // Spans across multiple rows
@@ -129,6 +175,14 @@ export interface TableProperties {
   rows?: (string | TableCell)[][];
   headerBg?: string;
   headerColor?: string;
+  fontSize?: number; // default cell font size in px
+  headerFontSize?: number; // header row font size in px
+  fontFamily?: string;
+  fontWeight?: "normal" | "bold";
+  fontStyle?: "normal" | "italic";
+  textDecoration?: "none" | "underline";
+  color?: string;
+  backgroundColor?: string;
   // Main outer border configuration
   borderColor?: string;
   borderWidth?: number; // in mm
@@ -168,6 +222,29 @@ export interface GroupProperties {
   showBorder?: boolean;
 }
 
+export interface CardBoxProperties {
+  children?: BuilderComponent[];
+  backgroundColor?: string;
+  borderColor?: string;
+  borderWidth?: number;
+  borderStyle?: "solid" | "dashed" | "dotted" | "double" | "none";
+  borderRadius?: number;
+  showBorder?: boolean;
+  padding?: number;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  headerText?: string;
+  headerBg?: string;
+  headerColor?: string;
+  headerFontSize?: number;
+  accentColor?: string;
+  defaultColor?: string;
+  defaultFontSize?: number;
+  defaultFontFamily?: string;
+}
+
 export interface SignatureProperties {
   signerRole?: string;
   signerName?: string;
@@ -183,12 +260,18 @@ export type ComponentProperties = TextProperties &
   SignatureProperties &
   RuledLinesProperties &
   CheckboxProperties &
-  GroupProperties & {
+  GroupProperties &
+  CardBoxProperties & {
     content?: string;
     label?: string;
+    inheritParentStyle?: boolean;
     strokeColor?: string;
     strokeStyle?: string;
     backgroundColor?: string;
+    paddingTop?: number;
+    paddingRight?: number;
+    paddingBottom?: number;
+    paddingLeft?: number;
     columns?: any[];
     [key: string]: any;
   };

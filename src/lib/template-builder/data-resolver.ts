@@ -148,6 +148,8 @@ export function buildDataDictionaryFromPatientRecord(data: {
     "vitals.rr": c.rr || "18 /min",
     "vitals.weight": c.wt || "65 kg",
     "vitals.height": c.height || "168 cm",
+    "patient.wt": c.wt || "65 kg",
+    "patient.ht": c.height || "168 cm",
 
     "hospital.name": h.name || "VYAS SUPER SPECIALITY HOSPITAL",
     "hospital.tagline": h.tagline || "Super Speciality Care with Feelings",

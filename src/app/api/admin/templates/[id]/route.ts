@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
 import { TemplateUpdateSchema } from "@/lib/validation/template-builder";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 
 export async function GET(
   request: NextRequest,
@@ -92,6 +93,8 @@ export async function PUT(
       metadata: { updatedFields: validated },
     });
 
+    invalidateCacheTags(CACHE_TAGS.TEMPLATES);
+
     return NextResponse.json({ template: updated });
   } catch (error: any) {
     console.error("PUT /api/admin/templates/[id] error:", error);
@@ -140,6 +143,8 @@ export async function DELETE(
       entityId: id,
       metadata: { name: existing.name },
     });
+
+    invalidateCacheTags(CACHE_TAGS.TEMPLATES, CACHE_TAGS.TOKENS);
 
     return NextResponse.json({ message: "Template deleted successfully" });
   } catch (error: any) {

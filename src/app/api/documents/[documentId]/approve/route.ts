@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 
 interface RouteParams {
   params: Promise<{ documentId: string }>;
@@ -46,6 +47,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       entityId: documentId,
       metadata: { approvedBy: session.name, approvedAt: updated.approvedAt },
     });
+
+    invalidateCacheTags(CACHE_TAGS.DOCUMENTS, CACHE_TAGS.DASHBOARD);
 
     return NextResponse.json({ success: true, document: updated });
   } catch (error) {

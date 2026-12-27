@@ -1,6 +1,7 @@
 import { NoteType } from "@prisma/client";
 import { DISCHARGE_SUMMARY_PLACEHOLDERS } from "@/lib/ai/schemas/discharge-summary";
 import { DOCTOR_INITIAL_ASSESSMENT_PLACEHOLDERS } from "@/lib/ai/schemas/doctor-initial-assessment";
+import type { PreviewFontOverride } from "@/lib/fonts/handwriting-style";
 
 // ---------------------------------------------------------------------------
 // Template type definitions
@@ -35,6 +36,7 @@ export interface TemplateProps {
     consultant?: string;
   };
   generatedContent: Record<string, string>;
+  fontOverride?: PreviewFontOverride;
 }
 
 // ---------------------------------------------------------------------------

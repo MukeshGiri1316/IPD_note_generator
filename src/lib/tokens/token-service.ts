@@ -624,7 +624,7 @@ export function extractTokenKeysFromPages(
       }
     }
 
-    if (comp.type === "group" && Array.isArray(p.children)) {
+    if ((comp.type === "group" || comp.type === "card") && Array.isArray(p.children)) {
       for (const child of p.children) {
         scanComponent(child);
       }

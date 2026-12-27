@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { FiLoader, FiRotateCw } from "react-icons/fi";
+import { FiRotateCw } from "react-icons/fi";
+import { Loader } from "@/components/ui/Loader";
 
 interface SectionEditorProps {
   sectionKey: string;
@@ -57,10 +58,7 @@ export default function SectionEditor({
             className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 disabled:opacity-50 transition-colors"
           >
             {isRegenerating ? (
-              <>
-                <FiLoader className="w-3.5 h-3.5 animate-spin" />
-                <span>Regenerating...</span>
-              </>
+              <Loader variant="inline" size="xs" label="Regenerating..." />
             ) : (
               <>
                 <FiRotateCw className="w-3.5 h-3.5" />

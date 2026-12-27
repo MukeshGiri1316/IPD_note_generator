@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import { DynamicTokenDTO } from "@/types/template-builder";
+import { Loader } from "@/components/ui/Loader";
+import { useFeedback } from "@/components/ui/StatusFeedbackProvider";
 import { FiCpu, FiDatabase, FiRefreshCw, FiSave, FiEye, FiTag } from "react-icons/fi";
 
 interface BuilderTokenFormProps {
@@ -33,6 +35,7 @@ export default function BuilderTokenForm({
   onPreview,
   isSaving = false,
 }: BuilderTokenFormProps) {
+  const feedback = useFeedback();
   const [regeneratingKey, setRegeneratingKey] = useState<string | null>(null);
   const [showSystemFields, setShowSystemFields] = useState(true);
 
@@ -83,9 +86,10 @@ export default function BuilderTokenForm({
       }
       if (data.content !== undefined) {
         handleFieldChange(token.key, String(data.content));
+        feedback.success(`Regenerated "${token.title}"`);
       }
     } catch (err: any) {
-      alert(err.message || "Error regenerating token");
+      feedback.error(err.message || "Error regenerating token");
     } finally {
       setRegeneratingKey(null);
     }
@@ -142,10 +146,14 @@ export default function BuilderTokenForm({
                 className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
                 title="Regenerate only this field with AI"
               >
-                <FiRefreshCw
-                  className={`w-3 h-3 ${regeneratingKey === token.key ? "animate-spin" : ""}`}
-                />
-                <span>{regeneratingKey === token.key ? "Generating..." : "AI Regen"}</span>
+                {regeneratingKey === token.key ? (
+                  <Loader variant="inline" size="xs" label="Generating..." />
+                ) : (
+                  <>
+                    <FiRefreshCw className="w-3 h-3" />
+                    <span>AI Regen</span>
+                  </>
+                )}
               </button>
             )}
           </div>

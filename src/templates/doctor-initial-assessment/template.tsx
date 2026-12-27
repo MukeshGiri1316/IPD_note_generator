@@ -1,5 +1,43 @@
 import React from "react";
 import { TemplateProps } from "../registry";
+import {
+  BLUE_PEN_TEXT_SHADOW,
+  HANDWRITING_INK_COLOR,
+  getWordJitter,
+} from "@/lib/fonts/handwriting-style";
+
+function RoughWordLine({
+  text,
+  isSystematic,
+}: {
+  text: string;
+  isSystematic: boolean;
+}) {
+  if (isSystematic || !text) return <>{text}</>;
+  const parts = String(text).split(/(\s+)/);
+  let wIdx = 0;
+  return (
+    <>
+      {parts.map((tok, i) => {
+        if (/^\s+$/.test(tok)) return <React.Fragment key={i}>{tok}</React.Fragment>;
+        const j = getWordJitter(wIdx, tok);
+        wIdx += 1;
+        return (
+          <span
+            key={i}
+            style={{
+              display: "inline-block",
+              transform: `rotate(${j.rotateDeg}deg) translateY(${j.translateY}px)`,
+              opacity: j.opacity,
+            }}
+          >
+            {tok}
+          </span>
+        );
+      })}
+    </>
+  );
+}
 
 /**
  * Doctor Initial Assessment React Template (VSSH/DIAF/FORM/09).
@@ -50,9 +88,47 @@ function wrapTextIntoLines(text: string, maxCharsPerLine: number = 88): string[]
 export default function DoctorInitialAssessmentTemplate({
   patientData,
   generatedContent,
+  fontOverride,
 }: TemplateProps) {
   const p = patientData;
   const c = generatedContent || {};
+  const isSystematic = fontOverride?.mode === "systematic";
+  const activeFont = isSystematic
+    ? fontOverride?.fontFamily || "Inter, Arial, sans-serif"
+    : fontOverride?.fontFamily || "'Kalam', cursive, sans-serif";
+
+  const roughHandwritingStyle: React.CSSProperties = {
+    ...baseRoughHandwritingStyle,
+    fontFamily: activeFont,
+    color: isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR,
+    letterSpacing: isSystematic ? "normal" : "0.014em",
+    textShadow: isSystematic ? "none" : BLUE_PEN_TEXT_SHADOW,
+    filter: isSystematic
+      ? "none"
+      : "url(#dia-blue-pen-rough) contrast(112%) brightness(97%)",
+  };
+
+  const roughNarrativeHandwritingStyle: React.CSSProperties = {
+    ...baseRoughNarrativeHandwritingStyle,
+    fontFamily: activeFont,
+    color: isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR,
+    letterSpacing: isSystematic ? "normal" : "0.014em",
+    textShadow: isSystematic ? "none" : BLUE_PEN_TEXT_SHADOW,
+    filter: isSystematic
+      ? "none"
+      : "url(#dia-blue-pen-rough) contrast(112%) brightness(97%)",
+  };
+
+  const circledHandwritingStyle: React.CSSProperties = {
+    ...roughHandwritingStyle,
+    color: isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR,
+    fontWeight: "bold",
+    border: `1.2px solid ${isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR}`,
+    borderRadius: "50%",
+    padding: "0.3mm 1.5mm",
+    margin: "0 0.8mm",
+    display: "inline-block",
+  };
 
   // Helper to format values or return fallback
   const val = (key: string, fallback: string = "") => c[key] || fallback;
@@ -89,7 +165,9 @@ export default function DoctorInitialAssessmentTemplate({
                 boxSizing: "border-box",
               }}
             >
-              <span style={roughNarrativeHandwritingStyle}>{line}</span>
+              <span style={roughNarrativeHandwritingStyle}>
+                <RoughWordLine text={line} isSystematic={isSystematic} />
+              </span>
             </div>
           ))}
         </div>
@@ -108,6 +186,16 @@ export default function DoctorInitialAssessmentTemplate({
 
   return (
     <div style={outerContainerStyle}>
+      {!isSystematic && (
+        <svg width="0" height="0" style={{ position: "absolute", width: 0, height: 0 }} aria-hidden="true">
+          <defs>
+            <filter id="dia-blue-pen-rough" x="-4%" y="-8%" width="108%" height="116%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="2" seed="11" result="noise" />
+              <feDisplacementMap in="SourceGraphic" in2="noise" scale="0.58" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+          </defs>
+        </svg>
+      )}
       {/* Outer Border Box */}
       <div style={innerBorderStyle}>
         {/* ========================================================================= */}
@@ -671,7 +759,7 @@ const unselectedStyle: React.CSSProperties = {
 };
 
 // Rough real-handwriting styling for single-line demographic values
-const roughHandwritingStyle: React.CSSProperties = {
+const baseRoughHandwritingStyle: React.CSSProperties = {
   fontFamily: "'Kalam', cursive, sans-serif",
   color: "#083d8d", // Authentic ballpoint blue pen ink
   fontSize: "9.5pt",
@@ -686,7 +774,7 @@ const roughHandwritingStyle: React.CSSProperties = {
 };
 
 // Rough real-handwriting styling for multi-line narrative sections
-const roughNarrativeHandwritingStyle: React.CSSProperties = {
+const baseRoughNarrativeHandwritingStyle: React.CSSProperties = {
   fontFamily: "'Kalam', cursive, sans-serif",
   color: "#083d8d",
   fontSize: "9.5pt",
@@ -699,17 +787,6 @@ const roughNarrativeHandwritingStyle: React.CSSProperties = {
   wordBreak: "break-word",
   overflowWrap: "break-word",
   width: "100%",
-};
-
-const circledHandwritingStyle: React.CSSProperties = {
-  ...roughHandwritingStyle,
-  color: "#083d8d",
-  fontWeight: "bold",
-  border: "1.2px solid #083d8d",
-  borderRadius: "50%",
-  padding: "0.3mm 1.5mm",
-  margin: "0 0.8mm",
-  display: "inline-block",
 };
 
 const footerRowStyle: React.CSSProperties = {

@@ -14,6 +14,7 @@ import {
   upsertTemplatePrompt,
 } from "@/lib/ai/prompt-service";
 import { getTemplateTokenBindings } from "@/lib/tokens/token-service";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 
 export async function GET(request: NextRequest) {
   try {
@@ -63,6 +64,7 @@ export async function PUT(request: NextRequest) {
     if (body.target === "base") {
       if (body.reset === true) {
         const baseConfig = await resetBasePromptConfig(user.userId);
+        invalidateCacheTags(CACHE_TAGS.PROMPTS);
         return NextResponse.json({ success: true, baseConfig });
       }
       const validated = BasePromptUpdateSchema.parse(body);
@@ -74,6 +76,8 @@ export async function PUT(request: NextRequest) {
         entityType: "AiPromptConfig",
         entityId: baseConfig.id,
       });
+
+      invalidateCacheTags(CACHE_TAGS.PROMPTS);
 
       return NextResponse.json({ success: true, baseConfig });
     }
@@ -88,6 +92,8 @@ export async function PUT(request: NextRequest) {
         entityType: "TemplatePrompt",
         entityId: validated.templateId,
       });
+
+      invalidateCacheTags(CACHE_TAGS.PROMPTS);
 
       return NextResponse.json({ success: true, templatePrompt });
     }

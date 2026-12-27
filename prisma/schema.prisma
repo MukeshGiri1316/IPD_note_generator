@@ -44,6 +44,11 @@ enum TokenSourceType {
   AI
 }
 
+enum FontCategory {
+  HANDWRITING
+  SYSTEMATIC
+}
+
 // ---------------------------------------------------------------------------
 // Models
 // ---------------------------------------------------------------------------
@@ -67,6 +72,7 @@ model User {
   createdTokens      DynamicToken[]    @relation("TokenCreatedBy")
   updatedPrompts     AiPromptConfig[]  @relation("PromptConfigUpdatedBy")
   templatePrompts    TemplatePrompt[]  @relation("TemplatePromptUpdatedBy")
+  customFonts        CustomFont[]      @relation("FontCreatedBy")
 }
 
 model Patient {
@@ -376,4 +382,27 @@ model TemplatePrompt {
   updatedBy User?    @relation("TemplatePromptUpdatedBy", fields: [updatedById], references: [id])
 
   @@index([templateId])
+}
+
+// ---------------------------------------------------------------------------
+// Admin Custom Fonts Registry (Handwriting & Systematic Fonts)
+// ---------------------------------------------------------------------------
+
+model CustomFont {
+  id          String       @id @default(cuid())
+  name        String       // Display name shown in dropdowns
+  fontFamily  String       @unique // Exact CSS font-family name
+  category    FontCategory @default(HANDWRITING)
+  fileFormat  String       @default("woff2") // woff2, ttf, woff, otf, css-url
+  fontData    String?      @db.Text // Base64 data URI for reliable offline & PDF rendering
+  fontUrl     String?      // Optional remote Google Font CSS / font file URL
+  isActive    Boolean      @default(true)
+  createdById String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  createdBy User? @relation("FontCreatedBy", fields: [createdById], references: [id])
+
+  @@index([category])
+  @@index([isActive])
 }

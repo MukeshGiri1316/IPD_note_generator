@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, use } from "react";
+import React, { useState, use } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import Navbar from "@/components/Navbar";
 import NoteEditorForm from "@/components/editor/NoteEditorForm";
 import BuilderTokenForm from "@/components/editor/BuilderTokenForm";
@@ -9,6 +10,15 @@ import TemplatePreview from "@/components/preview/TemplatePreview";
 import BuilderTemplatePreview from "@/components/preview/BuilderTemplatePreview";
 import { TemplateProps } from "@/templates/registry";
 import { DynamicTokenDTO } from "@/types/template-builder";
+import type { PreviewFontOverride } from "@/lib/fonts/handwriting-style";
+import {
+  QUERY_KEYS,
+  useCurrentUserQuery,
+  useDocumentDetailQuery,
+} from "@/lib/queries/useAppQueries";
+import { Loader } from "@/components/ui/Loader";
+import { PageSkeleton } from "@/components/ui/Skeleton";
+import { StatusBar, useFeedback } from "@/components/ui/StatusFeedbackProvider";
 import { FiDownload, FiCheckCircle, FiFileText, FiEdit3, FiClock } from "react-icons/fi";
 
 interface DocumentDetail {
@@ -59,55 +69,46 @@ interface PageProps {
 
 export default function DocumentDetailPage({ params }: PageProps) {
   const { documentId } = use(params);
+  const queryClient = useQueryClient();
+  const feedback = useFeedback();
 
-  const [doc, setDoc] = useState<DocumentDetail | null>(null);
-  const [currentUser, setCurrentUser] = useState<{ id: string; role: string; name: string } | null>(null);
-  const [activeTab, setActiveTab] = useState<"preview" | "editor" | "versions">("preview");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-  const [isApproving, setIsApproving] = useState(false);
-  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
-  const [isBuilderTemplate, setIsBuilderTemplate] = useState(false);
-  const [boundTokens, setBoundTokens] = useState<{
+  const { data: userData } = useCurrentUserQuery();
+  const currentUser = userData?.user || null;
+
+  const {
+    data: docData,
+    isLoading: loading,
+    error: queryError,
+  } = useDocumentDetailQuery(documentId);
+
+  const doc: DocumentDetail | null = docData?.document || null;
+  const isBuilderTemplate = Boolean(docData?.isBuilderTemplate);
+  const boundTokens: {
     allTokens: DynamicTokenDTO[];
     aiTokens: DynamicTokenDTO[];
     systemTokens: DynamicTokenDTO[];
-  } | null>(null);
+  } | null = docData?.boundTokens || null;
 
-  // Fetch document details
-  const fetchDoc = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(`/api/documents/${documentId}`);
-      if (!res.ok) throw new Error("Document not found");
-      const data = await res.json();
-      setDoc(data.document);
-      setIsBuilderTemplate(Boolean(data.isBuilderTemplate));
-      setBoundTokens(data.boundTokens || null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error loading document");
-    } finally {
-      setLoading(false);
-    }
-  }, [documentId]);
+  const [activeTab, setActiveTab] = useState<"preview" | "editor" | "versions">("preview");
+  const [draftContent, setDraftContent] = useState<Record<string, string> | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isApproving, setIsApproving] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [previewFontOverride, setPreviewFontOverride] = useState<PreviewFontOverride>({
+    mode: "default",
+  });
 
-  // Fetch current user info
-  useEffect(() => {
-    fetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.user) setCurrentUser(data.user);
-      });
-    fetchDoc();
-  }, [fetchDoc]);
+  const error =
+    actionError ||
+    (queryError instanceof Error ? queryError.message : queryError ? "Error loading document" : null);
 
   // Save changes & create new version
   const handleSaveDraft = async (updatedContent: Record<string, string>) => {
     if (!doc) return;
     try {
       setIsSaving(true);
-      setError(null);
+      setActionError(null);
 
       const res = await fetch(`/api/documents/${doc.id}`, {
         method: "PUT",
@@ -124,10 +125,15 @@ export default function DocumentDetailPage({ params }: PageProps) {
         throw new Error(json.error || "Failed to update document");
       }
 
-      await fetchDoc();
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.documentDetail(documentId) });
+      queryClient.invalidateQueries({ queryKey: ["documents", "list"] });
+      setDraftContent(null);
+      feedback.success("Document changes saved");
       setActiveTab("preview");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error saving document");
+      const msg = err instanceof Error ? err.message : "Error saving document";
+      setActionError(msg);
+      feedback.error(msg);
     } finally {
       setIsSaving(false);
     }
@@ -136,13 +142,19 @@ export default function DocumentDetailPage({ params }: PageProps) {
   // Clinician approval workflow
   const handleApprove = async () => {
     if (!doc) return;
-    if (!confirm("Are you sure you want to approve this clinical document? Approved documents cannot be further edited.")) {
+    const ok = await feedback.confirm({
+      title: "Approve Clinical Document",
+      message: "Are you sure you want to approve this clinical document? Approved documents cannot be further edited.",
+      confirmText: "Approve Document",
+      variant: "primary",
+    });
+    if (!ok) {
       return;
     }
 
     try {
       setIsApproving(true);
-      setError(null);
+      setActionError(null);
 
       const res = await fetch(`/api/documents/${doc.id}/approve`, {
         method: "POST",
@@ -153,9 +165,13 @@ export default function DocumentDetailPage({ params }: PageProps) {
         throw new Error(json.error || "Failed to approve document");
       }
 
-      await fetchDoc();
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.documentDetail(documentId) });
+      queryClient.invalidateQueries({ queryKey: ["documents", "list"] });
+      feedback.success("Document approved and locked");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error approving document");
+      const msg = err instanceof Error ? err.message : "Error approving document";
+      setActionError(msg);
+      feedback.error(msg);
     } finally {
       setIsApproving(false);
     }
@@ -169,7 +185,10 @@ export default function DocumentDetailPage({ params }: PageProps) {
       const res = await fetch("/api/generate-pdf/ipd", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ documentId: doc.id }),
+        body: JSON.stringify({
+          documentId: doc.id,
+          fontOverride: previewFontOverride,
+        }),
       });
 
       if (!res.ok) {
@@ -194,8 +213,9 @@ export default function DocumentDetailPage({ params }: PageProps) {
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
+      feedback.success("PDF generated and downloaded");
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Error generating PDF");
+      feedback.error(err instanceof Error ? err.message : "Error generating PDF");
     } finally {
       setIsDownloadingPdf(false);
     }
@@ -203,22 +223,27 @@ export default function DocumentDetailPage({ params }: PageProps) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
+      <div className="min-h-screen bg-slate-100/80 flex flex-col md:flex-row">
         <Navbar />
-        <div className="flex-1 p-12 text-center text-sm text-gray-500">
-          Loading document...
-        </div>
+        <main className="flex-1 min-w-0">
+          <PageSkeleton layout="detail" />
+        </main>
       </div>
     );
   }
 
-  if (error || !doc) {
+  if (!doc) {
     return (
       <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
         <Navbar />
-        <div className="flex-1 p-12 text-center text-sm text-red-600">
-          {error || "Document not found."}
-        </div>
+        <main className="flex-1 min-w-0 max-w-4xl mx-auto p-8">
+          <StatusBar
+            variant="error"
+            critical
+            title="Unable to load document"
+            message={error || "Document not found."}
+          />
+        </main>
       </div>
     );
   }
@@ -231,6 +256,9 @@ export default function DocumentDetailPage({ params }: PageProps) {
 
   const templateSlug = doc.template?.slug || (doc.noteType === "DOCTOR_INITIAL_ASSESSMENT" ? "doctor-initial-assessment" : "discharge-summary");
   const docTitle = doc.template?.name || (templateSlug === "doctor-initial-assessment" ? "Doctor Initial Assessment" : "Discharge Summary");
+
+  const activeContent: Record<string, string> =
+    draftContent ?? ((doc.finalContent as Record<string, string>) || {});
 
   const templateProps: TemplateProps = {
     patientData: {
@@ -246,7 +274,7 @@ export default function DocumentDetailPage({ params }: PageProps) {
       primaryDiagnosis: doc.admission.primaryDiagnosis,
       secondaryDiagnosis: doc.admission.secondaryDiagnosis || undefined,
     },
-    generatedContent: (doc.finalContent as Record<string, string>) || {},
+    generatedContent: activeContent,
   };
 
   return (
@@ -270,20 +298,32 @@ export default function DocumentDetailPage({ params }: PageProps) {
             <button
               onClick={handleDownloadPdf}
               disabled={isDownloadingPdf}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-semibold disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
             >
-              <FiDownload className="w-4 h-4" />
-              <span>{isDownloadingPdf ? "Generating PDF..." : "Download PDF"}</span>
+              {isDownloadingPdf ? (
+                <Loader variant="inline" size="xs" color="white" label="Generating PDF..." />
+              ) : (
+                <>
+                  <FiDownload className="w-4 h-4" />
+                  <span>Download PDF</span>
+                </>
+              )}
             </button>
 
             {canApprove && (
               <button
                 onClick={handleApprove}
                 disabled={isApproving}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold disabled:opacity-50 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
               >
-                <FiCheckCircle className="w-4 h-4" />
-                <span>{isApproving ? "Approving..." : "Approve Document"}</span>
+                {isApproving ? (
+                  <Loader variant="inline" size="xs" color="white" label="Approving..." />
+                ) : (
+                  <>
+                    <FiCheckCircle className="w-4 h-4" />
+                    <span>Approve Document</span>
+                  </>
+                )}
               </button>
             )}
           </div>
@@ -380,7 +420,9 @@ export default function DocumentDetailPage({ params }: PageProps) {
                 <BuilderTemplatePreview
                   templateId={doc.template.id}
                   admissionId={doc.admission.id}
-                  values={(doc.finalContent as Record<string, unknown>) || {}}
+                  values={activeContent}
+                  fontOverride={previewFontOverride}
+                  onFontOverrideChange={setPreviewFontOverride}
                   onDownloadPdf={handleDownloadPdf}
                   isDownloadingPdf={isDownloadingPdf}
                 />
@@ -388,6 +430,12 @@ export default function DocumentDetailPage({ params }: PageProps) {
                 <TemplatePreview
                   props={templateProps}
                   templateSlug={templateSlug}
+                  fontOverride={
+                    previewFontOverride.mode === "default"
+                      ? { mode: "handwriting", fontFamily: "'Kalam', cursive, sans-serif" }
+                      : previewFontOverride
+                  }
+                  onFontOverrideChange={setPreviewFontOverride}
                   onDownloadPdf={handleDownloadPdf}
                   isDownloadingPdf={isDownloadingPdf}
                 />
@@ -401,17 +449,11 @@ export default function DocumentDetailPage({ params }: PageProps) {
                   admissionId={doc.admission.id}
                   aiTokens={boundTokens?.aiTokens || []}
                   systemTokens={boundTokens?.systemTokens || []}
-                  values={(doc.finalContent as Record<string, string>) || {}}
-                  onChangeValues={(updated) => {
-                    setDoc((prev) =>
-                      prev ? { ...prev, finalContent: updated } : null
-                    );
-                  }}
+                  values={activeContent}
+                  onChangeValues={(updated) => setDraftContent(updated)}
                   onSaveDraft={handleSaveDraft}
                   onPreview={(updated) => {
-                    setDoc((prev) =>
-                      prev ? { ...prev, finalContent: updated } : null
-                    );
+                    setDraftContent(updated);
                     setActiveTab("preview");
                   }}
                   isSaving={isSaving}
@@ -420,17 +462,11 @@ export default function DocumentDetailPage({ params }: PageProps) {
                 <NoteEditorForm
                   admissionId={doc.admission.id}
                   templateSlug={templateSlug}
-                  initialContent={(doc.finalContent as Record<string, string>) || {}}
-                  onChangeContent={(updated) => {
-                    setDoc((prev) =>
-                      prev ? { ...prev, finalContent: updated } : null
-                    );
-                  }}
+                  initialContent={activeContent}
+                  onChangeContent={(updated) => setDraftContent(updated)}
                   onSaveDraft={handleSaveDraft}
                   onPreview={(updated) => {
-                    setDoc((prev) =>
-                      prev ? { ...prev, finalContent: updated } : null
-                    );
+                    setDraftContent(updated);
                     setActiveTab("preview");
                   }}
                   isSaving={isSaving}
@@ -466,9 +502,7 @@ export default function DocumentDetailPage({ params }: PageProps) {
 
                       <button
                         onClick={() => {
-                          setDoc((prev) =>
-                            prev ? { ...prev, finalContent: ver.content } : null
-                          );
+                          setDraftContent(ver.content);
                           setActiveTab("preview");
                         }}
                         className="text-xs text-blue-600 hover:underline font-medium"

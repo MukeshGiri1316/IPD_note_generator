@@ -1,8 +1,12 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
-import { FiAlertTriangle, FiImage, FiTrash2, FiX, FiUploadCloud } from "react-icons/fi";
+import { useAssetsQuery } from "@/lib/queries/useAppQueries";
+import { Loader } from "@/components/ui/Loader";
+import { StatusBar, useFeedback } from "@/components/ui/StatusFeedbackProvider";
+import { FiImage, FiTrash2 } from "react-icons/fi";
 
 interface Asset {
   id: string;
@@ -16,38 +20,22 @@ interface Asset {
 }
 
 export default function AssetLibraryModal() {
+  const queryClient = useQueryClient();
+  const feedback = useFeedback();
   const { isAssetPickerOpen, closeAssetPicker, assetPickerCallback } = useTemplateBuilderStore();
 
-  const [assets, setAssets] = useState<Asset[]>([]);
-  const [loading, setLoading] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [uploading, setUploading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const fetchAssets = async () => {
-    try {
-      setLoading(true);
-      setErrorMsg(null);
-      const url = selectedCategory !== "all"
-        ? `/api/admin/assets?category=${selectedCategory}`
-        : `/api/admin/assets`;
+  const {
+    data,
+    isLoading: loading,
+    error: queryError,
+  } = useAssetsQuery(selectedCategory, isAssetPickerOpen);
 
-      const res = await fetch(url);
-      if (!res.ok) throw new Error("Failed to load assets");
-      const data = await res.json();
-      setAssets(data.assets || []);
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (isAssetPickerOpen) {
-      fetchAssets();
-    }
-  }, [isAssetPickerOpen, selectedCategory]);
+  const assets: Asset[] = data?.assets || [];
+  const errorMsg = actionError || (queryError instanceof Error ? queryError.message : null);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -55,7 +43,7 @@ export default function AssetLibraryModal() {
 
     try {
       setUploading(true);
-      setErrorMsg(null);
+      setActionError(null);
       const formData = new FormData();
       formData.append("file", file);
       formData.append("name", file.name.split(".")[0]);
@@ -71,19 +59,27 @@ export default function AssetLibraryModal() {
         throw new Error(err.error || "Upload failed");
       }
 
-      await fetchAssets();
+      await queryClient.invalidateQueries({ queryKey: ["admin", "assets"] });
+      feedback.success("Image asset uploaded to library");
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setActionError(err.message);
+      feedback.error(err.message);
     } finally {
       setUploading(false);
     }
   };
 
   const handleDeleteAsset = async (assetId: string) => {
-    if (!confirm("Are you sure you want to delete this asset?")) return;
+    const ok = await feedback.confirm({
+      title: "Delete Asset",
+      message: "Are you sure you want to delete this asset from the library?",
+      confirmText: "Delete Asset",
+      variant: "danger",
+    });
+    if (!ok) return;
 
     try {
-      setErrorMsg(null);
+      setActionError(null);
       const res = await fetch(`/api/admin/assets/${assetId}`, {
         method: "DELETE",
       });
@@ -93,16 +89,18 @@ export default function AssetLibraryModal() {
         throw new Error(err.error || "Delete failed");
       }
 
-      await fetchAssets();
+      await queryClient.invalidateQueries({ queryKey: ["admin", "assets"] });
+      feedback.success("Asset deleted");
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setActionError(err.message);
+      feedback.error(err.message);
     }
   };
 
   if (!isAssetPickerOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
       <div className="flex h-[80vh] w-full max-w-4xl flex-col rounded-xl bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
@@ -151,17 +149,21 @@ export default function AssetLibraryModal() {
         </div>
 
         {errorMsg && (
-          <div className="bg-red-50 border-b border-red-200 px-6 py-2.5 text-xs font-medium text-red-700 flex items-center gap-1.5">
-            <FiAlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-            <span>{errorMsg}</span>
+          <div className="px-6 pt-3">
+            <StatusBar
+              variant="error"
+              title="Asset error"
+              message={errorMsg}
+              onDismiss={() => setActionError(null)}
+            />
           </div>
         )}
 
         {/* Asset Grid */}
         <div className="flex-1 overflow-y-auto p-6">
           {loading ? (
-            <div className="flex h-full items-center justify-center text-sm text-slate-500">
-              Loading assets...
+            <div className="flex h-full items-center justify-center">
+              <Loader size="md" label="Loading assets..." />
             </div>
           ) : assets.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-slate-400 gap-2">

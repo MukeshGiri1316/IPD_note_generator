@@ -38,6 +38,7 @@ export const TemplateComponentSchema = z.object({
     "checkbox",
     "ruled-lines",
     "group",
+    "card",
   ]),
   name: z.string().nullable().optional(),
   position: ComponentPositionSchema,

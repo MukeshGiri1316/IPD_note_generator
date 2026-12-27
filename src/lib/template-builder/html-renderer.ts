@@ -7,21 +7,22 @@ import {
   resolveFieldValue,
   checkComponentCondition,
 } from "./data-resolver";
-import * as fs from "fs";
-import * as path from "path";
+import { isHandwritingFontName } from "./rich-text";
+import {
+  buildEmbeddedFontsCss,
+  CustomFontDTO,
+} from "@/lib/fonts/font-service";
+import {
+  BLUE_PEN_SVG_FILTER,
+  BLUE_PEN_TEXT_SHADOW,
+  HANDWRITING_INK_COLOR,
+  PreviewFontOverride,
+  renderRoughHandwritingHtml,
+} from "@/lib/fonts/handwriting-style";
 
-function loadFontAsBase64(relativePath: string): string | null {
-  try {
-    const absolutePath = path.join(
-      process.cwd(),
-      "public",
-      relativePath.replace(/^public[\\/]/, "")
-    );
-    const buffer = fs.readFileSync(absolutePath);
-    return buffer.toString("base64");
-  } catch {
-    return null;
-  }
+export interface RenderBuilderHtmlOptions {
+  fontOverride?: PreviewFontOverride;
+  customFonts?: CustomFontDTO[];
 }
 
 function escapeHtml(str: string): string {
@@ -46,7 +47,8 @@ function applyWordLimit(text: string, maxWords?: number | null): string {
  */
 function renderComponentHtml(
   comp: BuilderComponent,
-  dataDictionary: Record<string, unknown>
+  dataDictionary: Record<string, unknown>,
+  options?: RenderBuilderHtmlOptions
 ): string {
   // Check conditional visibility
   if (comp.dataBinding?.condition) {
@@ -78,15 +80,34 @@ function renderComponentHtml(
     ? `border: ${p.borderWidth || 1}px ${p.borderStyle || "solid"} ${p.borderColor || "#cbd5e1"}; border-radius: ${p.borderRadius || 0}px;`
     : "";
 
+  const bgStyle =
+    p.backgroundColor && p.backgroundColor !== "transparent"
+      ? `background-color: ${p.backgroundColor};`
+      : "background-color: transparent;";
+
+  const nonTextPadding =
+    comp.type !== "text" &&
+    comp.type !== "line" &&
+    comp.type !== "table" &&
+    (p.paddingTop !== undefined ||
+      p.paddingRight !== undefined ||
+      p.paddingBottom !== undefined ||
+      p.paddingLeft !== undefined)
+      ? `padding: ${p.paddingTop ?? 0}mm ${p.paddingRight ?? 0}mm ${p.paddingBottom ?? 0}mm ${p.paddingLeft ?? 0}mm;`
+      : "";
+
+  const isTextComp = comp.type === "text";
+
   const baseStyle = `
     position: absolute;
     left: ${x}mm;
     top: ${y}mm;
     width: ${width}mm;
-    height: ${height}mm;
-    z-index: ${comp.zIndex || 1};
+    ${isTextComp ? `min-height: ${height}mm; height: auto; overflow: visible;` : `height: ${height}mm; overflow: hidden;`}
+    z-index: ${comp.zIndex ?? 0};
     box-sizing: border-box;
-    overflow: hidden;
+    ${bgStyle}
+    ${nonTextPadding}
     ${borderCss}
   `.replace(/\s+/g, " ").trim();
 
@@ -101,10 +122,53 @@ function renderComponentHtml(
         : "";
 
       const childrenHtml = sortedChildren
-        .map((child) => renderComponentHtml(child, dataDictionary))
+        .map((child) => renderComponentHtml(child, dataDictionary, options))
         .join("");
 
       return `<div style="position: absolute; left: ${x}mm; top: ${y}mm; width: ${width}mm; height: ${height}mm; z-index: ${comp.zIndex || 1}; box-sizing: border-box; overflow: visible; ${groupBg} ${groupBorder}">${childrenHtml}</div>`;
+    }
+
+    case "card": {
+      const children: BuilderComponent[] = Array.isArray(p.children) ? p.children : [];
+      const sortedChildren = [...children].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+      const cardBg = p.backgroundColor && p.backgroundColor !== "transparent" ? `background-color: ${p.backgroundColor};` : "background-color: transparent;";
+      const padT = p.paddingTop ?? p.padding ?? 0;
+      const padR = p.paddingRight ?? p.padding ?? 0;
+      const padB = p.paddingBottom ?? p.padding ?? 0;
+      const padL = p.paddingLeft ?? p.padding ?? 0;
+      const showCardBorder = p.showBorder !== false && p.borderStyle !== "none" && (p.borderWidth ?? 0.5) > 0;
+      const cardRadius = p.borderRadius !== undefined ? p.borderRadius : 2;
+      const cardBorder = showCardBorder
+        ? `border: ${p.borderWidth ?? 0.5}mm ${p.borderStyle || "solid"} ${p.borderColor || "#cbd5e1"}; border-radius: ${cardRadius}mm;`
+        : `border-radius: ${cardRadius}mm;`;
+      const accentBorder = p.accentColor
+        ? `border-left: 1.4mm solid ${p.accentColor};`
+        : "";
+
+      const headerBarHtml = p.headerText
+        ? `<div style="height: 7mm; flex-shrink: 0; width: 100%; background-color: ${p.headerBg || "#1e293b"}; color: ${p.headerColor || "#ffffff"}; font-size: ${p.headerFontSize || 10}px; font-weight: bold; font-family: ${p.defaultFontFamily || "Inter, Arial, sans-serif"}; display: flex; align-items: center; padding: 0 3mm; box-sizing: border-box;">${escapeHtml(p.headerText)}</div>`
+        : "";
+
+      const childrenHtml = sortedChildren
+        .map((child) => {
+          const inherit = child.properties?.inheritParentStyle !== false;
+          const resolvedChild: BuilderComponent = inherit
+            ? {
+                ...child,
+                properties: {
+                  ...child.properties,
+                  color: p.defaultColor || child.properties?.color || "#0f172a",
+                  fontSize: p.defaultFontSize || child.properties?.fontSize || 10,
+                  fontFamily: p.defaultFontFamily || child.properties?.fontFamily || "Inter, Arial, sans-serif",
+                },
+              }
+            : child;
+          return renderComponentHtml(resolvedChild, dataDictionary, options);
+        })
+        .join("");
+
+      const innerAreaHeight = p.headerText ? "calc(100% - 7mm)" : "100%";
+      return `<div style="position: absolute; left: ${x}mm; top: ${y}mm; width: ${width}mm; height: ${height}mm; z-index: ${comp.zIndex ?? 0}; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; ${cardBg} ${cardBorder} ${accentBorder}">${headerBarHtml}<div style="width: 100%; height: ${innerAreaHeight}; padding: ${padT}mm ${padR}mm ${padB}mm ${padL}mm; box-sizing: border-box; overflow: hidden;"><div style="position: relative; width: 100%; height: 100%; overflow: hidden;">${childrenHtml}</div></div></div>`;
     }
 
     case "text": {
@@ -113,10 +177,46 @@ function renderComponentHtml(
         p.richRuns.length > 0 &&
         !(comp.dataBinding?.isDynamic && comp.dataBinding.field);
 
-      const isHandwritten = p.isHandwritten || p.fontFamily?.toLowerCase().includes("kalam");
-      const fontFamily = isHandwritten
-        ? "'Kalam', cursive, sans-serif"
-        : p.fontFamily || "Inter, Arial, sans-serif";
+      const fontMode = options?.fontOverride?.mode || "default";
+      const overrideFamily = options?.fontOverride?.fontFamily;
+      const customHwFamilies = new Set(
+        (options?.customFonts || [])
+          .filter((f) => f.category === "HANDWRITING")
+          .map((f) => f.fontFamily.toLowerCase())
+      );
+      const isNativeHw =
+        Boolean(p.isHandwritten) ||
+        isHandwritingFontName(p.fontFamily) ||
+        Boolean(
+          p.fontFamily &&
+            Array.from(customHwFamilies).some((cf) =>
+              p.fontFamily!.toLowerCase().includes(cf)
+            )
+        );
+
+      const useHandwriting =
+        fontMode === "handwriting" || (fontMode === "default" && isNativeHw);
+      const fontFamily =
+        fontMode === "handwriting"
+          ? overrideFamily || "'Kalam', cursive, sans-serif"
+          : fontMode === "systematic"
+          ? overrideFamily || "Inter, Arial, sans-serif"
+          : isNativeHw
+          ? p.fontFamily || "'Kalam', cursive, sans-serif"
+          : p.fontFamily || "Inter, Arial, sans-serif";
+
+      const resolvedColor =
+        fontMode === "handwriting"
+          ? HANDWRITING_INK_COLOR
+          : fontMode === "systematic"
+          ? p.color && !isNativeHw
+            ? p.color
+            : "#0f172a"
+          : p.color || (useHandwriting ? HANDWRITING_INK_COLOR : "#1e293b");
+
+      const roughPenCss = useHandwriting
+        ? `text-shadow: ${BLUE_PEN_TEXT_SHADOW}; filter: url(#blue-pen-rough) contrast(112%) brightness(97%); -webkit-font-smoothing: subpixel-antialiased;`
+        : "";
 
       const textStyle = `
         ${baseStyle}
@@ -125,17 +225,13 @@ function renderComponentHtml(
         font-weight: ${p.fontWeight || "normal"};
         font-style: ${p.fontStyle || "normal"};
         text-decoration: ${p.textDecoration || "none"};
-        color: ${p.color || (isHandwritten ? "#083d8d" : "#1e293b")};
+        color: ${resolvedColor};
         text-align: ${p.align || "left"};
         line-height: ${p.lineHeight || 1.3};
-        letter-spacing: ${p.letterSpacing || 0}px;
+        letter-spacing: ${useHandwriting ? "0.014em" : `${p.letterSpacing || 0}px`};
         white-space: pre-wrap;
         word-break: break-word;
-        ${
-          isHandwritten
-            ? "text-shadow: 0.2px 0.2px 0.35px rgba(8, 61, 141, 0.35); filter: contrast(110%);"
-            : ""
-        }
+        ${roughPenCss}
       `.replace(/\s+/g, " ").trim();
 
       if (hasRichRuns) {
@@ -145,20 +241,38 @@ function renderComponentHtml(
               /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g,
               (_, field) => resolveFieldValue(field, dataDictionary, "")
             );
+            const runIsHw =
+              fontMode === "handwriting" ||
+              (fontMode === "default" && isHandwritingFontName(run.fontFamily));
             const runStyles = [
-              run.color ? `color: ${run.color}` : "",
+              fontMode === "handwriting"
+                ? `color: ${HANDWRITING_INK_COLOR}`
+                : fontMode === "systematic"
+                ? "color: #0f172a"
+                : run.color
+                ? `color: ${run.color}`
+                : "",
               run.fontSize ? `font-size: ${run.fontSize}px` : "",
               run.fontWeight ? `font-weight: ${run.fontWeight}` : "",
               run.fontStyle ? `font-style: ${run.fontStyle}` : "",
               run.textDecoration && run.textDecoration !== "none"
                 ? `text-decoration: ${run.textDecoration}`
                 : "",
-              run.fontFamily ? `font-family: ${run.fontFamily}` : "",
+              fontMode === "handwriting"
+                ? `font-family: ${overrideFamily || "'Kalam', cursive, sans-serif"}`
+                : fontMode === "systematic"
+                ? `font-family: ${overrideFamily || "Inter, Arial, sans-serif"}`
+                : run.fontFamily
+                ? `font-family: ${run.fontFamily}`
+                : "",
               run.backgroundColor ? `background-color: ${run.backgroundColor}` : "",
             ]
               .filter(Boolean)
               .join("; ");
-            return `<span style="${runStyles}">${escapeHtml(resolved)}</span>`;
+            const innerRun = runIsHw
+              ? renderRoughHandwritingHtml(resolved)
+              : escapeHtml(resolved);
+            return `<span style="${runStyles}">${innerRun}</span>`;
           })
           .join("");
 
@@ -183,16 +297,20 @@ function renderComponentHtml(
         }
       }
 
+      const renderedBody = useHandwriting
+        ? renderRoughHandwritingHtml(rawContent)
+        : escapeHtml(rawContent);
+
       if (p.hasDottedLine) {
         const dottedColor = p.borderColor || p.color || "#94a3b8";
         return `
-          <div style="${textStyle}; position: relative;">
-            <span>${escapeHtml(rawContent)}</span>
+          <div style="${textStyle}">
+            <span>${renderedBody}</span>
             <div style="position: absolute; left: 0; right: 0; bottom: 0.4mm; border-bottom: 0.35mm dotted ${dottedColor}; pointer-events: none;"></div>
           </div>`;
       }
 
-      return `<div style="${textStyle}">${escapeHtml(rawContent)}</div>`;
+      return `<div style="${textStyle}">${renderedBody}</div>`;
     }
 
     case "image": {
@@ -206,16 +324,17 @@ function renderComponentHtml(
       }
 
       if (!src) {
-        return `<div style="${baseStyle}; border: 1px dashed #94a3b8; background: #f1f5f9; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #64748b;">[Image Placeholder]</div>`;
+        return `<div style="${baseStyle}; border: 1px dashed #94a3b8; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #64748b;">[Image Placeholder]</div>`;
       }
 
       const imgStyle = `
-        ${baseStyle}
+        width: 100%;
+        height: 100%;
         opacity: ${p.opacity !== undefined ? p.opacity : 1};
         border-radius: ${p.borderRadius || 0}mm;
       `.replace(/\s+/g, " ").trim();
 
-      return `<img src="${escapeHtml(src)}" style="${imgStyle}; object-fit: ${p.fit || "fill"}; display: block;" />`;
+      return `<div style="${baseStyle}"><img src="${escapeHtml(src)}" style="${imgStyle}; object-fit: ${p.fit || "fill"}; display: block;" /></div>`;
     }
 
     case "line": {
@@ -237,15 +356,16 @@ function renderComponentHtml(
       const borderWidth = showBorder ? (p.borderWidth !== undefined ? p.borderWidth : 1) : 0;
       const borderStyle = p.borderStyle || (borderWidth > 0 ? "solid" : "none");
       const stroke = showBorder && borderWidth > 0 ? `${borderWidth}px ${borderStyle} ${strokeColor}` : "none";
-      const fill = p.backgroundColor || p.fill || "transparent";
+      const fill = p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : p.fill || "transparent";
       const radius = p.borderRadius ? `${p.borderRadius}px` : "0";
+      const rPad = `${p.paddingTop ?? 1.5}mm ${p.paddingRight ?? 1.5}mm ${p.paddingBottom ?? 1.5}mm ${p.paddingLeft ?? 1.5}mm`;
       const innerText = p.content
         ? String(p.content).replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, field) =>
             resolveFieldValue(field, dataDictionary, "")
           )
         : "";
 
-      return `<div style="${baseStyle}; border: ${stroke}; background-color: ${fill}; border-radius: ${radius}; padding: ${innerText ? "2mm" : "0"}; font-size: ${p.fontSize || 12}px; white-space: pre-wrap;">${escapeHtml(innerText)}</div>`;
+      return `<div style="${baseStyle}; border: ${stroke}; background-color: ${fill}; border-radius: ${radius}; padding: ${rPad}; font-family: ${p.fontFamily || "Inter, Arial, sans-serif"}; font-size: ${p.fontSize || 12}px; font-weight: ${p.fontWeight || "normal"}; font-style: ${p.fontStyle || "normal"}; text-decoration: ${p.textDecoration || "none"}; color: ${p.color || "#0f172a"}; text-align: ${p.align || "left"}; white-space: pre-wrap;">${escapeHtml(innerText)}</div>`;
     }
 
     case "circle": {
@@ -254,14 +374,15 @@ function renderComponentHtml(
       const borderWidth = showBorder ? (p.borderWidth !== undefined ? p.borderWidth : 1) : 0;
       const borderStyle = p.borderStyle || (borderWidth > 0 ? "solid" : "none");
       const stroke = showBorder && borderWidth > 0 ? `${borderWidth}px ${borderStyle} ${strokeColor}` : "none";
-      const fill = p.backgroundColor || p.fill || "#f1f5f9";
+      const fill = p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : p.fill || "transparent";
+      const cPad = `${p.paddingTop ?? 1}mm ${p.paddingRight ?? 1}mm ${p.paddingBottom ?? 1}mm ${p.paddingLeft ?? 1}mm`;
       const innerText = p.content
         ? String(p.content).replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, field) =>
             resolveFieldValue(field, dataDictionary, "")
           )
         : "";
 
-      return `<div style="${baseStyle}; border: ${stroke}; background-color: ${fill}; border-radius: 50%; display: flex; align-items: center; justify-content: center; text-align: center; font-size: ${p.fontSize || 10}px; white-space: pre-wrap;">${escapeHtml(innerText)}</div>`;
+      return `<div style="${baseStyle}; border: ${stroke}; background-color: ${fill}; border-radius: 50%; padding: ${cPad}; display: flex; align-items: center; justify-content: center; text-align: ${p.align || "center"}; font-family: ${p.fontFamily || "Inter, Arial, sans-serif"}; font-size: ${p.fontSize || 10}px; font-weight: ${p.fontWeight || "normal"}; font-style: ${p.fontStyle || "normal"}; text-decoration: ${p.textDecoration || "none"}; color: ${p.color || "#0f172a"}; white-space: pre-wrap;">${escapeHtml(innerText)}</div>`;
     }
 
     case "table": {
@@ -336,20 +457,30 @@ function renderComponentHtml(
       `.replace(/\s+/g, " ").trim();
 
       const totalCols = Math.max(
-        headers.length,
-        Array.isArray(rawRows[0]) ? rawRows[0].length : 1
+        showHeader ? headers.length : 0,
+        ...rawRows.map((r: any) => (Array.isArray(r) ? r.length : 1)),
+        1
       );
+      const headerHeightMm = showHeader && headers.length > 0 ? Math.min(26 / 3.7795, height * 0.3) : 0;
+      const bodyRowCount = Math.max(1, rawRows.length);
+      const bodyRowHeightMm = Math.max(3, (height - headerHeightMm) / bodyRowCount);
+      const colWidthsArr: number[] = Array.isArray(p.colWidths) && p.colWidths.length === totalCols
+        ? p.colWidths
+        : Array.from({ length: totalCols }, () => 100 / totalCols);
 
       const tableHtml = `
-        <table style="width: 100%; height: 100%; border-collapse: collapse; font-size: ${p.fontSize || 10}px; font-family: ${p.fontFamily || "Inter, Arial, sans-serif"};">
+        <table style="width: 100%; height: 100%; table-layout: fixed; border-collapse: collapse; font-size: ${p.fontSize || 10}px; font-family: ${p.fontFamily || "Inter, Arial, sans-serif"}; font-weight: ${p.fontWeight || "normal"}; font-style: ${p.fontStyle || "normal"}; text-decoration: ${p.textDecoration || "none"}; color: ${p.color || "#0f172a"};">
+          <colgroup>
+            ${colWidthsArr.map((w) => `<col style="width: ${w}%;" />`).join("")}
+          </colgroup>
           ${
             showHeader && headers.length > 0
               ? `<thead>
-                  <tr style="background-color: ${headerBg}; color: ${headerColor}; font-weight: bold; font-size: 11px;">
+                  <tr style="height: ${headerHeightMm.toFixed(2)}mm; background-color: ${headerBg}; color: ${headerColor}; font-weight: bold; font-size: ${p.headerFontSize || p.fontSize || 11}px;">
                     ${headers
                       .map(
                         (h, colIdx) =>
-                          `<th style="border-top: none; border-left: none; border-bottom: ${gridHCss}; border-right: ${colIdx < headers.length - 1 ? gridVCss : "none"}; padding: ${cellPadding}mm; text-align: left;">${escapeHtml(h)}</th>`
+                          `<th style="border-top: none; border-left: none; border-bottom: ${gridHCss}; border-right: ${colIdx < headers.length - 1 ? gridVCss : "none"}; padding: ${cellPadding}mm; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(h)}</th>`
                       )
                       .join("")}
                   </tr>
@@ -364,19 +495,25 @@ function renderComponentHtml(
                 const defaultRowBg = p.stripedRows && isEvenRow ? "background-color: #f8fafc;" : "";
 
                 return `
-                <tr style="${defaultRowBg}">
+                <tr style="height: ${bodyRowHeightMm.toFixed(2)}mm; ${defaultRowBg}">
                   ${cells
                     .map((rawCell: any, colIdx: number) => {
                       if (rawCell && rawCell.isMerged) return ""; // Skip cell consumed by colSpan/rowSpan
 
                       const isObj = rawCell && typeof rawCell === "object";
-                      const cellType = isObj && rawCell.type === "image" ? "image" : "text";
-                      const cellBg = isObj && rawCell.backgroundColor ? `background-color: ${rawCell.backgroundColor};` : "";
+                      const cellType = isObj && (rawCell.type === "image" || Boolean(rawCell.imageUrl)) ? "image" : "text";
+                      const cellBg = isObj && rawCell.backgroundColor && rawCell.backgroundColor !== "transparent" ? `background-color: ${rawCell.backgroundColor};` : "";
                       const cellAlign = isObj && rawCell.align ? rawCell.align : "left";
                       const cSpan = isObj && rawCell.colSpan && rawCell.colSpan > 1 ? rawCell.colSpan : 1;
                       const rSpan = isObj && rawCell.rowSpan && rawCell.rowSpan > 1 ? rawCell.rowSpan : 1;
                       const colSpanAttr = cSpan > 1 ? `colspan="${cSpan}"` : "";
                       const rowSpanAttr = rSpan > 1 ? `rowspan="${rSpan}"` : "";
+
+                      const cPadTop = isObj && rawCell.paddingTop !== undefined ? rawCell.paddingTop : (p.paddingTop ?? cellPadding);
+                      const cPadRight = isObj && rawCell.paddingRight !== undefined ? rawCell.paddingRight : (p.paddingRight ?? cellPadding);
+                      const cPadBottom = isObj && rawCell.paddingBottom !== undefined ? rawCell.paddingBottom : (p.paddingBottom ?? cellPadding);
+                      const cPadLeft = isObj && rawCell.paddingLeft !== undefined ? rawCell.paddingLeft : (p.paddingLeft ?? cellPadding);
+                      const cellPadCss = `padding: ${cPadTop}mm ${cPadRight}mm ${cPadBottom}mm ${cPadLeft}mm;`;
 
                       const isLastRow = rowIdx + rSpan >= rawRows.length;
                       const isLastCol = colIdx + cSpan >= totalCols;
@@ -415,10 +552,10 @@ function renderComponentHtml(
                       if (cellType === "image") {
                         const imgUrl = rawCell.imageUrl || rawCell.url || "";
                         return `
-                          <td ${colSpanAttr} ${rowSpanAttr} style="${currentBorderCss} padding: ${cellPadding}mm; text-align: ${cellAlign}; vertical-align: middle; ${cellBg}">
+                          <td ${colSpanAttr} ${rowSpanAttr} style="${currentBorderCss} ${cellPadCss} text-align: ${cellAlign}; vertical-align: middle; ${cellBg}">
                             ${
                               imgUrl
-                                ? `<img src="${escapeHtml(imgUrl)}" style="max-height: 25mm; max-width: 100%; object-fit: contain; display: block; margin: ${cellAlign === "center" ? "0 auto" : cellAlign === "right" ? "0 0 0 auto" : "0"};" />`
+                                ? `<img src="${escapeHtml(imgUrl)}" style="max-height: 100%; max-width: 100%; object-fit: contain; display: block; margin: ${cellAlign === "center" ? "0 auto" : cellAlign === "right" ? "0 0 0 auto" : "0"};" />`
                                 : `<span style="color: #94a3b8; font-size: 7.5pt;">[No Image]</span>`
                             }
                           </td>`;
@@ -431,11 +568,43 @@ function renderComponentHtml(
                         return resolveFieldValue(field, dataDictionary, "");
                       });
 
-                      const fontW = isObj && rawCell.fontWeight ? `font-weight: ${rawCell.fontWeight};` : "";
-                      const fontS = isObj && rawCell.fontSize ? `font-size: ${rawCell.fontSize}px;` : "";
-                      const textC = isObj && rawCell.color ? `color: ${rawCell.color};` : "";
+                      const tdMode = options?.fontOverride?.mode || "default";
+                      const tdOverrideFamily = options?.fontOverride?.fontFamily;
+                      const tdNativeHw = isHandwritingFontName(
+                        (isObj && rawCell.fontFamily) || p.fontFamily
+                      );
+                      const tdUseHw =
+                        tdMode === "handwriting" ||
+                        (tdMode === "default" && tdNativeHw);
 
-                      return `<td ${colSpanAttr} ${rowSpanAttr} style="${currentBorderCss} padding: ${cellPadding}mm; text-align: ${cellAlign}; vertical-align: middle; ${cellBg} ${fontW} ${fontS} ${textC}">${escapeHtml(resolvedText)}</td>`;
+                      const fontW = isObj && rawCell.fontWeight ? `font-weight: ${rawCell.fontWeight};` : "";
+                      const fontSt = isObj && rawCell.fontStyle ? `font-style: ${rawCell.fontStyle};` : "";
+                      const fontDeco = isObj && rawCell.textDecoration ? `text-decoration: ${rawCell.textDecoration};` : "";
+                      const fontFam =
+                        tdMode === "handwriting"
+                          ? `font-family: ${tdOverrideFamily || "'Kalam', cursive, sans-serif"};`
+                          : tdMode === "systematic"
+                          ? `font-family: ${tdOverrideFamily || "Inter, Arial, sans-serif"};`
+                          : isObj && rawCell.fontFamily
+                          ? `font-family: ${rawCell.fontFamily};`
+                          : "";
+                      const fontS = isObj && rawCell.fontSize ? `font-size: ${rawCell.fontSize}px;` : "";
+                      const textC =
+                        tdMode === "handwriting"
+                          ? `color: ${HANDWRITING_INK_COLOR};`
+                          : tdMode === "systematic"
+                          ? "color: #0f172a;"
+                          : isObj && rawCell.color
+                          ? `color: ${rawCell.color};`
+                          : "";
+                      const tdRoughCss = tdUseHw
+                        ? `text-shadow: ${BLUE_PEN_TEXT_SHADOW}; filter: url(#blue-pen-rough) contrast(112%) brightness(97%);`
+                        : "";
+                      const renderedCellText = tdUseHw
+                        ? renderRoughHandwritingHtml(resolvedText)
+                        : escapeHtml(resolvedText);
+
+                      return `<td ${colSpanAttr} ${rowSpanAttr} style="${currentBorderCss} ${cellPadCss} text-align: ${cellAlign}; vertical-align: middle; ${cellBg} ${fontW} ${fontSt} ${fontDeco} ${fontFam} ${fontS} ${textC} ${tdRoughCss}">${renderedCellText}</td>`;
                     })
                     .join("")}
                 </tr>`;
@@ -465,7 +634,7 @@ function renderComponentHtml(
       const showDate = p.showDate === true;
 
       return `
-        <div style="${baseStyle}; display: flex; flex-direction: column; justify-content: flex-end; text-align: center; font-family: Inter, Arial, sans-serif; font-size: ${p.fontSize || 12}px; border: 1px dashed #94a3b8; background: #f1f5f9; padding: 1.5mm;">
+        <div style="${baseStyle}; display: flex; flex-direction: column; justify-content: flex-end; text-align: ${p.align || "center"}; font-family: ${p.fontFamily || "Inter, Arial, sans-serif"}; font-size: ${p.fontSize || 12}px; font-weight: ${p.fontWeight || "600"}; font-style: ${p.fontStyle || "normal"}; text-decoration: ${p.textDecoration || "none"}; border: 1px dashed #94a3b8; padding: ${p.paddingTop ?? 1.5}mm ${p.paddingRight ?? 1.5}mm ${p.paddingBottom ?? 1.5}mm ${p.paddingLeft ?? 1.5}mm;">
           <div style="flex: 1;"></div>
           ${showLine ? `<div style="border-top: 0.4mm solid #64748b; width: 85%; margin: 0 auto 1mm;"></div>` : ""}
           <div style="font-weight: 600; color: ${p.color || "#475569"};">${escapeHtml(name)}</div>
@@ -485,7 +654,7 @@ function renderComponentHtml(
       const borderRadius = isCircle ? "50%" : "2px";
 
       return `
-        <div style="${baseStyle}; display: flex; align-items: center; gap: 6px; font-family: ${p.fontFamily || "Inter, Arial, sans-serif"}; font-size: ${fontSize}px; color: ${color};">
+        <div style="${baseStyle}; display: flex; align-items: center; gap: 6px; font-family: ${p.fontFamily || "Inter, Arial, sans-serif"}; font-size: ${fontSize}px; font-weight: ${p.fontWeight || "normal"}; font-style: ${p.fontStyle || "normal"}; text-decoration: ${p.textDecoration || "none"}; color: ${color};">
           <div style="width: ${boxSizePx}px; height: ${boxSizePx}px; border: 1.2px solid ${color}; border-radius: ${borderRadius}; display: flex; align-items: center; justify-content: center; font-size: ${Math.round(boxSizePx * 0.75)}px; font-weight: bold; flex-shrink: 0; background-color: ${isChecked ? "#e2e8f0" : "transparent"};">
             ${isChecked ? (isCircle ? "●" : "✓") : ""}
           </div>
@@ -516,14 +685,39 @@ function renderComponentHtml(
         .map(() => `<div style="width: 100%; border-bottom: ${lineWidth}mm ${lineStyle} ${lineColor}; height: ${lineSpacing}mm; box-sizing: border-box;"></div>`)
         .join("");
 
+      const rlMode = options?.fontOverride?.mode || "default";
+      const rlOverrideFamily = options?.fontOverride?.fontFamily;
+      const rlFontFamily = p.fontFamily || "Inter, Arial, sans-serif";
+      const rlColor = p.color || "#0f172a";
+      const rlFontWeight = p.fontWeight || "bold";
+      const rlFontStyle = p.fontStyle || "normal";
+      const rlDeco = p.textDecoration || "none";
+      const padT = p.paddingTop ?? 0;
+      const padR = p.paddingRight ?? 0;
+      const padB = p.paddingBottom ?? 0;
+      const padL = p.paddingLeft ?? 0;
+      const innerPadCss = padT || padR || padB || padL ? `padding: ${padT}mm ${padR}mm ${padB}mm ${padL}mm;` : "";
+
+      const rlContentIsSystematic = rlMode === "systematic";
+      const rlContentFamily = rlContentIsSystematic
+        ? rlOverrideFamily || "Inter, Arial, sans-serif"
+        : rlOverrideFamily || "'Kalam', cursive, sans-serif";
+      const rlContentColor = rlContentIsSystematic ? "#0f172a" : HANDWRITING_INK_COLOR;
+      const rlContentRoughCss = rlContentIsSystematic
+        ? ""
+        : `text-shadow: ${BLUE_PEN_TEXT_SHADOW}; filter: url(#blue-pen-rough) contrast(112%) brightness(97%); letter-spacing: 0.015em; -webkit-font-smoothing: subpixel-antialiased;`;
+      const rlContentBody = rlContentIsSystematic
+        ? escapeHtml(content)
+        : renderRoughHandwritingHtml(content);
+
       return `
-        <div style="${baseStyle}; font-family: Inter, Arial, sans-serif; position: relative;">
-          ${title ? `<div style="font-weight: bold; font-size: ${titleFontSize}px; line-height: ${titleHeightPx}px; height: ${titleHeightPx}px; color: #0f172a;">${escapeHtml(title)}</div>` : ""}
+        <div style="${baseStyle}; ${innerPadCss} font-family: ${rlFontFamily};">
+          ${title ? `<div style="font-weight: ${rlFontWeight}; font-style: ${rlFontStyle}; text-decoration: ${rlDeco}; font-size: ${titleFontSize}px; line-height: ${titleHeightPx}px; height: ${titleHeightPx}px; color: ${rlColor};">${escapeHtml(title)}</div>` : ""}
           <div style="position: relative; width: 100%;">
             ${linesHtml}
             ${content ? `
-              <div style="position: absolute; top: 0.5mm; left: 0.5mm; width: calc(100% - 1mm); font-family: 'Kalam', cursive, sans-serif; color: #083d8d; font-size: 12px; line-height: ${lineSpacing}mm; pointer-events: none; white-space: pre-wrap; word-break: break-word; overflow: hidden;">
-                ${escapeHtml(content)}
+              <div style="position: absolute; top: 0.5mm; left: 0.5mm; width: calc(100% - 1mm); font-family: ${rlContentFamily}; color: ${rlContentColor}; font-size: 12px; line-height: ${lineSpacing}mm; pointer-events: none; white-space: pre-wrap; word-break: break-word; overflow: hidden; ${rlContentRoughCss}">
+                ${rlContentBody}
               </div>
             ` : ""}
           </div>
@@ -544,25 +738,44 @@ export function renderBuilderTemplateHtml(
     name: string;
     pages: BuilderPage[];
   },
-  dataDictionary: Record<string, unknown>
+  dataDictionary: Record<string, unknown>,
+  options?: RenderBuilderHtmlOptions
 ): string {
-  const fontBase64 = loadFontAsBase64("public/fonts/Kalam-Regular.woff2");
+  const embeddedFontsCss = buildEmbeddedFontsCss(options?.customFonts || []);
 
-  const pagesHtml = template.pages
-    .sort((a, b) => a.pageNumber - b.pageNumber)
+  const sortedPages = [...template.pages].sort((a, b) => a.pageNumber - b.pageNumber);
+  const firstPage = sortedPages[0] || { width: 210, height: 297 };
+
+  const pageCssRules = sortedPages
+    .map(
+      (p, idx) =>
+        `@page template_page_${idx} { size: ${p.width || 210}mm ${p.height || 297}mm; margin: 0; }`
+    )
+    .join("\n    ");
+
+  const pagesHtml = sortedPages
     .map((page, index) => {
       const sortedComponents = [...(page.components || [])].sort(
         (a, b) => (a.zIndex || 0) - (b.zIndex || 0)
       );
 
       const componentsHtml = sortedComponents
-        .map((comp) => renderComponentHtml(comp, dataDictionary))
+        .map((comp) => renderComponentHtml(comp, dataDictionary, options))
         .join("\n");
 
-      const isLast = index === template.pages.length - 1;
+      const pageMeta = (page.metadata || {}) as Record<string, any>;
+      const pageBorderCfg = pageMeta.pageBorder as
+        | { enabled?: boolean; color?: string; width?: number; style?: string; inset?: number }
+        | undefined;
+      const pageBorderHtml = pageBorderCfg?.enabled
+        ? `<div style="position: absolute; inset: ${pageBorderCfg.inset ?? 6}mm; border: ${pageBorderCfg.width ?? 0.5}mm ${pageBorderCfg.style || "solid"} ${pageBorderCfg.color || "#334155"}; pointer-events: none; z-index: 0;"></div>`
+        : "";
+
+      const isLast = index === sortedPages.length - 1;
 
       return `
-        <div class="a4-page" style="width: ${page.width || 210}mm; height: ${page.height || 297}mm; background: ${page.background || "#ffffff"}; ${isLast ? "" : "page-break-after: always;"}">
+        <div class="a4-page" style="page: template_page_${index}; width: ${page.width || 210}mm; height: ${page.height || 297}mm; background: ${page.background || "#ffffff"}; ${isLast ? "" : "page-break-after: always;"}">
+          ${pageBorderHtml}
           ${componentsHtml}
         </div>
       `;
@@ -576,17 +789,7 @@ export function renderBuilderTemplateHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(template.name)}</title>
   <style>
-    ${
-      fontBase64
-        ? `
-    @font-face {
-      font-family: 'Kalam';
-      src: url(data:font/woff2;base64,${fontBase64}) format('woff2');
-      font-weight: 400;
-      font-style: normal;
-    }`
-        : ""
-    }
+    ${embeddedFontsCss}
 
     *, *::before, *::after {
       box-sizing: border-box;
@@ -595,9 +798,10 @@ export function renderBuilderTemplateHtml(
     }
 
     @page {
-      size: A4;
+      size: ${firstPage.width || 210}mm ${firstPage.height || 297}mm;
       margin: 0;
     }
+    ${pageCssRules}
 
     body {
       background: #e2e8f0;
@@ -638,6 +842,7 @@ export function renderBuilderTemplateHtml(
   </style>
 </head>
 <body>
+  ${BLUE_PEN_SVG_FILTER}
   ${pagesHtml}
 </body>
 </html>`;

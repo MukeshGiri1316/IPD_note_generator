@@ -12,6 +12,7 @@
     "@hookform/resolvers": "^7.0.6",
     "@prisma/client": "6.4.1",
     "@sparticuz/chromium": "^153.0.0",
+    "@tanstack/react-query": "^5.108.11",
     "cloudinary": "^2.11.0",
     "jszip": "^3.10.2",
     "konva": "^10.10.0",

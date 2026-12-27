@@ -1,17 +1,13 @@
 import { NextResponse } from "next/server";
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { ensureDefaultTemplates } from "@/lib/seed-template";
 import { ensureBuiltInTokens, getTemplateTokenBindings } from "@/lib/tokens/token-service";
+import { CACHE_TAGS } from "@/lib/cache/server-cache";
 
-/**
- * GET /api/documents/templates
- * Returns all selectable templates for IPD Note generation (both built-in legacy
- * templates and Admin-published Visual Builder templates along with bound tokens).
- */
-export async function GET() {
-  try {
-    await requireSession();
+const getCachedSelectableTemplates = unstable_cache(
+  async () => {
     await ensureDefaultTemplates();
     await ensureBuiltInTokens();
 
@@ -35,7 +31,7 @@ export async function GET() {
       orderBy: [{ updatedAt: "desc" }],
     });
 
-    const templates = await Promise.all(
+    return Promise.all(
       rawTemplates.map(async (tpl) => {
         const isBuilderTemplate =
           tpl.pages.length > 0 || tpl.versions.length > 0;
@@ -64,7 +60,23 @@ export async function GET() {
         };
       })
     );
+  },
+  ["documents-selectable-templates-v1"],
+  {
+    tags: [CACHE_TAGS.TEMPLATES, CACHE_TAGS.TOKENS],
+    revalidate: 120,
+  }
+);
 
+/**
+ * GET /api/documents/templates
+ * Returns all selectable templates for IPD Note generation (both built-in legacy
+ * templates and Admin-published Visual Builder templates along with bound tokens).
+ */
+export async function GET() {
+  try {
+    await requireSession();
+    const templates = await getCachedSelectableTemplates();
     return NextResponse.json({ templates });
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") {

@@ -1,10 +1,15 @@
 "use client";
 
 import React, { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
+import { QUERY_KEYS } from "@/lib/queries/useAppQueries";
+import { useFeedback } from "@/components/ui/StatusFeedbackProvider";
 import { FiSave, FiX, FiLayers, FiCheck } from "react-icons/fi";
 
 export default function SaveComponentModal() {
+  const queryClient = useQueryClient();
+  const feedback = useFeedback();
   const {
     isSaveComponentModalOpen,
     setIsSaveComponentModalOpen,
@@ -129,6 +134,8 @@ export default function SaveComponentModal() {
         throw new Error(data.error || "Failed to save component to library");
       }
 
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.savedComponents });
+      feedback.success(`Saved component "${name.trim()}" to library`);
       setSuccess(true);
       setTimeout(() => {
         setSuccess(false);

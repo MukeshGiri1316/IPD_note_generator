@@ -4,6 +4,8 @@ import { requireRole } from "@/lib/auth";
 import { renderBuilderTemplateHtml } from "@/lib/template-builder/html-renderer";
 import { SAMPLE_PREVIEW_DATA } from "@/lib/template-builder/data-resolver";
 import { launchBrowser } from "@/lib/pdf";
+import { getActiveCustomFonts } from "@/lib/fonts/font-service";
+import type { PreviewFontOverride } from "@/lib/fonts/handwriting-style";
 
 export async function POST(
   request: NextRequest,
@@ -16,6 +18,8 @@ export async function POST(
     const body = await request.json().catch(() => ({}));
     const format = body.format === "pdf" ? "pdf" : "html";
     const patientData = body.patientData || SAMPLE_PREVIEW_DATA;
+    const fontOverride = body.fontOverride as PreviewFontOverride | undefined;
+    const customFonts = await getActiveCustomFonts();
 
     let template: any = null;
 
@@ -47,7 +51,10 @@ export async function POST(
       return NextResponse.json({ error: "Template not found" }, { status: 404 });
     }
 
-    const html = renderBuilderTemplateHtml(template, patientData);
+    const html = renderBuilderTemplateHtml(template, patientData, {
+      fontOverride,
+      customFonts,
+    });
 
     if (format === "html") {
       return new NextResponse(html, {
@@ -62,7 +69,7 @@ export async function POST(
       const page = await browser.newPage();
       await page.setContent(html, { waitUntil: "load", timeout: 15000 });
       const pdfBuffer = await page.pdf({
-        format: "A4",
+        preferCSSPageSize: true,
         printBackground: true,
         margin: { top: "0", bottom: "0", left: "0", right: "0" },
       });

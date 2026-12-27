@@ -1,9 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import { FiUserPlus, FiSearch } from "react-icons/fi";
+import { usePatientsListQuery } from "@/lib/queries/useAppQueries";
+import { SkeletonTable } from "@/components/ui/Skeleton";
+import { Loader } from "@/components/ui/Loader";
+import { StatusBar } from "@/components/ui/StatusFeedbackProvider";
 
 interface PatientItem {
   id: string;
@@ -26,34 +30,26 @@ interface PatientItem {
 }
 
 export default function PatientsListPage() {
-  const [patients, setPatients] = useState<PatientItem[]>([]);
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
-
-  const fetchPatients = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(`/api/patients?q=${encodeURIComponent(query)}&page=${page}&limit=10`);
-      if (res.ok) {
-        const data = await res.json();
-        setPatients(data.patients || []);
-        setTotalPages(data.pagination?.totalPages || 1);
-      }
-    } catch (err) {
-      console.error("Failed to fetch patients:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [query, page]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchPatients();
+      setDebouncedQuery(query);
     }, 250);
     return () => clearTimeout(timer);
-  }, [fetchPatients]);
+  }, [query]);
+
+  const { data, isLoading, isFetching, isError, error } = usePatientsListQuery(
+    debouncedQuery,
+    page,
+    10
+  );
+
+  const patients: PatientItem[] = data?.patients || [];
+  const totalPages: number = data?.pagination?.totalPages || 1;
+  const loading = isLoading;
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
@@ -91,16 +87,30 @@ export default function PatientsListPage() {
                 setPage(1);
               }}
               placeholder="Search by Patient Name, Reg. Number, or IPD Number..."
-              className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="block w-full pl-10 pr-24 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
+            {isFetching && !loading && (
+              <span className="absolute inset-y-0 right-3 flex items-center">
+                <Loader variant="inline" size="xs" label="Refreshing..." />
+              </span>
+            )}
           </div>
         </div>
+
+        {isError && (
+          <StatusBar
+            variant="error"
+            title="Could not load patients"
+            message={error instanceof Error ? error.message : "Failed to fetch patients"}
+            className="mb-4"
+          />
+        )}
 
         {/* Patients Table */}
         <div className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-xs">
           {loading ? (
-            <div className="p-12 text-center text-gray-500 text-sm">
-              Loading patients...
+            <div className="p-4">
+              <SkeletonTable rows={6} cols={6} />
             </div>
           ) : patients.length === 0 ? (
             <div className="p-12 text-center">

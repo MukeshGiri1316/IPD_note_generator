@@ -3,8 +3,10 @@ import { getTemplateTokenBindings } from "@/lib/tokens/token-service";
 import { resolveSystemTokensForAdmission } from "@/lib/ai/generate-builder-note";
 
 /**
- * Extracts normalized BuilderPage[] from either a published TemplateVersion snapshot
- * or the live relational TemplatePage / TemplateComponent rows.
+ * Extracts normalized BuilderPage[] preferring the live saved TemplatePage /
+ * TemplateComponent rows (so studio edits always reflect immediately in note
+ * generation and preview), falling back to the latest TemplateVersion snapshot
+ * only when relational pages are empty.
  */
 export function resolveBuilderTemplatePages(template: {
   pages?: Array<{
@@ -30,6 +32,36 @@ export function resolveBuilderTemplatePages(template: {
   }>;
   versions?: Array<{ snapshot: unknown }>;
 }): BuilderPage[] {
+  if (Array.isArray(template.pages) && template.pages.length > 0) {
+    return template.pages.map((p) => ({
+      id: p.id,
+      pageNumber: p.pageNumber,
+      width: p.width || 210,
+      height: p.height || 297,
+      background: p.background || "#ffffff",
+      metadata: (p.metadata as Record<string, unknown>) || undefined,
+      components: (p.components || []).map((c) => ({
+        id: c.id,
+        pageId: c.pageId,
+        type: c.type as BuilderComponent["type"],
+        name: c.name || undefined,
+        position: (c.position as BuilderComponent["position"]) || { x: 0, y: 0 },
+        dimensions: (c.dimensions as BuilderComponent["dimensions"]) || { width: 50, height: 20 },
+        properties: (c.properties as BuilderComponent["properties"]) || {},
+        dataBinding: (c.dataBinding as BuilderComponent["dataBinding"]) || undefined,
+        assetId: c.assetId || undefined,
+        asset: c.asset?.secureUrl
+          ? {
+              id: c.asset.id || c.assetId || "",
+              secureUrl: c.asset.secureUrl,
+              name: c.asset.name || "",
+            }
+          : undefined,
+        zIndex: c.zIndex ?? 0,
+      })),
+    }));
+  }
+
   const latestSnapshot = template.versions?.[0]?.snapshot as
     | { pages?: BuilderPage[] }
     | undefined;
@@ -38,32 +70,7 @@ export function resolveBuilderTemplatePages(template: {
     return latestSnapshot.pages;
   }
 
-  return (template.pages || []).map((p) => ({
-    id: p.id,
-    pageNumber: p.pageNumber,
-    width: p.width || 210,
-    height: p.height || 297,
-    background: p.background || "#ffffff",
-    components: (p.components || []).map((c) => ({
-      id: c.id,
-      pageId: c.pageId,
-      type: c.type as BuilderComponent["type"],
-      name: c.name || undefined,
-      position: (c.position as BuilderComponent["position"]) || { x: 0, y: 0 },
-      dimensions: (c.dimensions as BuilderComponent["dimensions"]) || { width: 50, height: 20 },
-      properties: (c.properties as BuilderComponent["properties"]) || {},
-      dataBinding: (c.dataBinding as BuilderComponent["dataBinding"]) || undefined,
-      assetId: c.assetId || undefined,
-      asset: c.asset?.secureUrl
-        ? {
-            id: c.asset.id || c.assetId || "",
-            secureUrl: c.asset.secureUrl,
-            name: c.asset.name || "",
-          }
-        : undefined,
-      zIndex: c.zIndex ?? 0,
-    })),
-  }));
+  return [];
 }
 
 export function isVisualBuilderTemplate(template: {

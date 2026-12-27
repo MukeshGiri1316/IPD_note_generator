@@ -9,6 +9,7 @@ import {
   listDynamicTokensPaginated,
   unbindTokenFromTemplate,
 } from "@/lib/tokens/token-service";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 
 export async function GET(request: NextRequest) {
   try {
@@ -76,11 +77,13 @@ export async function POST(request: NextRequest) {
         overrideWordLimit: body.overrideWordLimit,
         customInstruction: body.customInstruction,
       });
+      invalidateCacheTags(CACHE_TAGS.TOKENS, CACHE_TAGS.TEMPLATES);
       return NextResponse.json({ success: true, binding });
     }
 
     if (body.action === "unbind" && body.templateId && body.tokenId) {
       await unbindTokenFromTemplate(body.templateId, body.tokenId);
+      invalidateCacheTags(CACHE_TAGS.TOKENS, CACHE_TAGS.TEMPLATES);
       return NextResponse.json({ success: true });
     }
 
@@ -99,6 +102,8 @@ export async function POST(request: NextRequest) {
         templateId: token.templateId,
       },
     });
+
+    invalidateCacheTags(CACHE_TAGS.TOKENS, CACHE_TAGS.TEMPLATES);
 
     return NextResponse.json({ success: true, token }, { status: 201 });
   } catch (error: any) {

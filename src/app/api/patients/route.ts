@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { PatientCreateSchema } from "@/lib/validation/patient";
 import { requireSession } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 
 export async function GET(request: NextRequest) {
   try {
@@ -119,6 +120,8 @@ export async function POST(request: NextRequest) {
       entityId: patient.id,
       metadata: { patientNumber: patient.patientNumber, name: patient.name },
     });
+
+    invalidateCacheTags(CACHE_TAGS.DASHBOARD, CACHE_TAGS.PATIENTS);
 
     return NextResponse.json({ success: true, patient }, { status: 201 });
   } catch (error) {

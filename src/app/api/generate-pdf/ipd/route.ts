@@ -11,6 +11,8 @@ import {
   resolveBuilderTemplatePages,
 } from "@/lib/template-builder/builder-doc-helper";
 import { TemplateProps } from "@/templates/registry";
+import { getActiveCustomFonts } from "@/lib/fonts/font-service";
+import type { PreviewFontOverride } from "@/lib/fonts/handwriting-style";
 
 export const runtime = "nodejs";
 
@@ -19,37 +21,43 @@ export async function POST(request: NextRequest) {
   try {
     await requireSession();
     const body = await request.json();
-    const { documentId } = body;
+    const { documentId, fontOverride } = body as {
+      documentId?: string;
+      fontOverride?: PreviewFontOverride;
+    };
 
     if (!documentId) {
       return NextResponse.json({ error: "documentId is required" }, { status: 400 });
     }
 
-    const doc = await prisma.document.findUnique({
-      where: { id: documentId },
-      include: {
-        admission: {
-          include: { patient: true },
-        },
-        template: {
-          include: {
-            pages: {
-              orderBy: { pageNumber: "asc" },
-              include: {
-                components: {
-                  orderBy: { zIndex: "asc" },
-                  include: { asset: true },
+    const [doc, customFonts] = await Promise.all([
+      prisma.document.findUnique({
+        where: { id: documentId },
+        include: {
+          admission: {
+            include: { patient: true },
+          },
+          template: {
+            include: {
+              pages: {
+                orderBy: { pageNumber: "asc" },
+                include: {
+                  components: {
+                    orderBy: { zIndex: "asc" },
+                    include: { asset: true },
+                  },
                 },
               },
-            },
-            versions: {
-              orderBy: { versionNumber: "desc" },
-              take: 1,
+              versions: {
+                orderBy: { versionNumber: "desc" },
+                take: 1,
+              },
             },
           },
         },
-      },
-    });
+      }),
+      getActiveCustomFonts(),
+    ]);
 
     if (!doc) {
       return NextResponse.json({ error: "Document not found" }, { status: 404 });
@@ -69,7 +77,8 @@ export async function POST(request: NextRequest) {
       );
       html = renderBuilderTemplateHtml(
         { name: doc.template.name, pages },
-        dataDictionary
+        dataDictionary,
+        { fontOverride, customFonts }
       );
     } else {
       const templateProps: TemplateProps = {
@@ -87,6 +96,7 @@ export async function POST(request: NextRequest) {
           secondaryDiagnosis: admission.secondaryDiagnosis || undefined,
         },
         generatedContent: (doc.finalContent as Record<string, string>) || {},
+        fontOverride,
       };
 
       const isDoctorAssessment =
@@ -94,8 +104,8 @@ export async function POST(request: NextRequest) {
         doc.noteType === "DOCTOR_INITIAL_ASSESSMENT";
 
       html = isDoctorAssessment
-        ? renderDoctorInitialAssessmentHtml(templateProps)
-        : renderDischargeSummaryHtml(templateProps);
+        ? renderDoctorInitialAssessmentHtml(templateProps, { fontOverride, customFonts })
+        : renderDischargeSummaryHtml(templateProps, { fontOverride, customFonts });
     }
 
     browser = await launchBrowser();
@@ -109,7 +119,7 @@ export async function POST(request: NextRequest) {
     await page.evaluateHandle("document.fonts.ready");
 
     const pdfBuffer = await page.pdf({
-      format: "A4",
+      preferCSSPageSize: true,
       printBackground: true,
       margin: {
         top: "0",

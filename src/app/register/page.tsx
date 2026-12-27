@@ -5,12 +5,19 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { RegisterSchema, RegisterInput } from "@/lib/validation/auth";
+import { QUERY_KEYS } from "@/lib/queries/useAppQueries";
+import { Loader } from "@/components/ui/Loader";
+import { useFeedback } from "@/components/ui/StatusFeedbackProvider";
 
 export default function RegisterPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const feedback = useFeedback();
   const [serverError, setServerError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
   const {
     register,
@@ -39,17 +46,29 @@ export default function RegisterPage() {
         throw new Error(json.error || "Failed to register");
       }
 
-      router.push("/dashboard");
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.authMe });
+      setIsRedirecting(true);
+      feedback.success("Account created successfully", { durationMs: 2500 });
+      router.replace("/dashboard");
       router.refresh();
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : "Registration failed");
-    } finally {
       setLoading(false);
+      setIsRedirecting(false);
+      setServerError(err instanceof Error ? err.message : "Registration failed");
     }
   };
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+      {isRedirecting && (
+        <Loader
+          fullScreen
+          variant="overlay"
+          size="lg"
+          label="Creating account..."
+          sublabel="Setting up your clinical workspace"
+        />
+      )}
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <h1 className="text-center text-3xl font-extrabold text-blue-600">
           🏥 Register User
@@ -161,10 +180,17 @@ export default function RegisterPage() {
             <div>
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-xs text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 transition-colors"
+                disabled={loading || isRedirecting}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 border border-transparent rounded-md shadow-xs text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-60 transition-colors cursor-pointer"
               >
-                {loading ? "Registering..." : "Create Account"}
+                {loading || isRedirecting ? (
+                  <>
+                    <Loader variant="inline" size="xs" color="white" />
+                    <span>{isRedirecting ? "Opening dashboard..." : "Registering..."}</span>
+                  </>
+                ) : (
+                  "Create Account"
+                )}
               </button>
             </div>
           </form>

@@ -1,7 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
+import { QUERY_KEYS, useSavedComponentsQuery } from "@/lib/queries/useAppQueries";
+import { useFeedback } from "@/components/ui/StatusFeedbackProvider";
 import {
   FiType,
   FiUnderline,
@@ -35,13 +38,19 @@ const PRIMARY_ELEMENTS: ComponentPaletteItem[] = [
     type: "text",
     label: "Text Block",
     icon: <FiType className="w-4 h-4 text-blue-600" />,
-    desc: "Single or multi-line text",
+    desc: "Plain or rich formatted text",
+  },
+  {
+    type: "card",
+    label: "Card Box",
+    icon: <FiBox className="w-4 h-4 text-indigo-600" />,
+    desc: "Blank container card (double-click to design)",
   },
   {
     type: "text",
-    label: "Dotted Fill Field",
-    icon: <FiUnderline className="w-4 h-4 text-indigo-600" />,
-    desc: "Label with dotted line (e.g. Pt Name: .....)",
+    label: "Dotted Field",
+    icon: <FiUnderline className="w-4 h-4 text-sky-600" />,
+    desc: "Label + dotted underline",
     initialProps: {
       name: "Dotted Field",
       dimensions: { width: 85, height: 8 },
@@ -60,9 +69,9 @@ const PRIMARY_ELEMENTS: ComponentPaletteItem[] = [
   },
   {
     type: "checkbox",
-    label: "Checkbox / Option",
+    label: "Checkbox",
     icon: <FiCheckSquare className="w-4 h-4 text-emerald-600" />,
-    desc: "Interactive checkbox or radio pill",
+    desc: "Checkbox or radio pill",
     initialProps: {
       name: "Checkbox Option",
       dimensions: { width: 45, height: 7 },
@@ -80,9 +89,9 @@ const PRIMARY_ELEMENTS: ComponentPaletteItem[] = [
   },
   {
     type: "ruled-lines",
-    label: "Ruled Writing Lines",
+    label: "Ruled Lines",
     icon: <FiAlignLeft className="w-4 h-4 text-amber-600" />,
-    desc: "Section title with dotted ruled notebook lines",
+    desc: "Title + writing lines",
     initialProps: {
       name: "Ruled Writing Section",
       dimensions: { width: 190, height: 28 },
@@ -102,15 +111,17 @@ const PRIMARY_ELEMENTS: ComponentPaletteItem[] = [
   },
   {
     type: "table",
-    label: "Data Table / Grid",
+    label: "Data Table",
     icon: <FiGrid className="w-4 h-4 text-purple-600" />,
-    desc: "Editable table with custom cells & borders",
+    desc: "Merged cells & custom borders",
     initialProps: {
       properties: {
         showBorder: true,
         borderStyle: "solid",
         borderWidth: 0.4,
         borderColor: "#cbd5e1",
+        fontSize: 10,
+        headerFontSize: 11,
       },
     },
   },
@@ -118,7 +129,7 @@ const PRIMARY_ELEMENTS: ComponentPaletteItem[] = [
     type: "image",
     label: "Image / Logo",
     icon: <FiImage className="w-4 h-4 text-pink-600" />,
-    desc: "Hospital or NABH accreditation logo",
+    desc: "Hospital or NABH logo",
     initialProps: {
       properties: {
         showBorder: false,
@@ -129,9 +140,9 @@ const PRIMARY_ELEMENTS: ComponentPaletteItem[] = [
   },
   {
     type: "signature",
-    label: "Doctor Signature",
+    label: "Signature",
     icon: <FiPenTool className="w-4 h-4 text-slate-700" />,
-    desc: "Consultant / Doctor signature box",
+    desc: "Doctor signature block",
     initialProps: {
       properties: {
         showBorder: false,
@@ -145,12 +156,12 @@ const PRIMARY_ELEMENTS: ComponentPaletteItem[] = [
 const SHAPE_ELEMENTS: ComponentPaletteItem[] = [
   {
     type: "rectangle",
-    label: "Card / Section Box",
+    label: "Box / Frame",
     icon: <FiSquare className="w-4 h-4 text-blue-600" />,
-    desc: "A4 section container with border & fill",
+    desc: "Rectangle or square border",
     initialProps: {
-      name: "Section Container",
-      dimensions: { width: 190, height: 40 },
+      name: "Box Frame",
+      dimensions: { width: 80, height: 30 },
       properties: {
         backgroundColor: "transparent",
         showBorder: true,
@@ -162,28 +173,10 @@ const SHAPE_ELEMENTS: ComponentPaletteItem[] = [
     },
   },
   {
-    type: "rectangle",
-    label: "Square Box",
-    icon: <FiSquare className="w-4 h-4 text-slate-700" />,
-    desc: "Square border block (1:1 aspect)",
-    initialProps: {
-      name: "Square Box",
-      dimensions: { width: 35, height: 35 },
-      properties: {
-        backgroundColor: "transparent",
-        showBorder: true,
-        borderColor: "#0f172a",
-        borderWidth: 0.5,
-        borderStyle: "solid",
-        borderRadius: 0,
-      },
-    },
-  },
-  {
     type: "circle",
-    label: "Circle / Stamp Seal",
+    label: "Circle / Seal",
     icon: <FiCircle className="w-4 h-4 text-emerald-600" />,
-    desc: "Circular seal, badge or NABH stamp",
+    desc: "Badge or NABH stamp",
     initialProps: {
       name: "Circular Badge",
       dimensions: { width: 28, height: 28 },
@@ -198,46 +191,16 @@ const SHAPE_ELEMENTS: ComponentPaletteItem[] = [
   },
   {
     type: "line",
-    label: "Horizontal Divider",
+    label: "Divider Line",
     icon: <FiMinus className="w-4 h-4 text-slate-600" />,
-    desc: "Clean solid dividing line",
+    desc: "Solid, dashed, or dotted",
     initialProps: {
-      name: "Solid Divider",
+      name: "Divider Line",
       dimensions: { width: 190, height: 3 },
       properties: {
         strokeColor: "#94a3b8",
         strokeWidth: 0.5,
         strokeStyle: "solid",
-      },
-    },
-  },
-  {
-    type: "line",
-    label: "Dotted Separator Line",
-    icon: <FiMinus className="w-4 h-4 text-amber-600 stroke-dasharray-2" />,
-    desc: "Dotted divider line for form sections",
-    initialProps: {
-      name: "Dotted Line",
-      dimensions: { width: 190, height: 3 },
-      properties: {
-        strokeColor: "#94a3b8",
-        strokeWidth: 0.5,
-        strokeStyle: "dotted",
-      },
-    },
-  },
-  {
-    type: "line",
-    label: "Dashed Divider Line",
-    icon: <FiMinus className="w-4 h-4 text-indigo-600 stroke-dasharray-4" />,
-    desc: "Dashed partition or cut-off line",
-    initialProps: {
-      name: "Dashed Divider",
-      dimensions: { width: 190, height: 3 },
-      properties: {
-        strokeColor: "#94a3b8",
-        strokeWidth: 0.5,
-        strokeStyle: "dashed",
       },
     },
   },
@@ -253,37 +216,18 @@ const QUICK_DYNAMIC_FIELDS = [
 ];
 
 export default function EditorSidebar() {
-  const { addComponent, addCompositeComponent, isSaveComponentModalOpen } = useTemplateBuilderStore();
+  const queryClient = useQueryClient();
+  const feedback = useFeedback();
+  const { addComponent, addCompositeComponent } = useTemplateBuilderStore();
 
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<"elements" | "hospital_blocks">("elements");
   const [isShapesOpen, setIsShapesOpen] = useState(true);
-  const [savedBlocks, setSavedBlocks] = useState<any[]>([]);
-  const [builtinBlocks, setBuiltinBlocks] = useState<any[]>([]);
   const [selectedBlockCat, setSelectedBlockCat] = useState<string>("all");
-  const [loadingBlocks, setLoadingBlocks] = useState(false);
 
-  const fetchBlocks = async () => {
-    try {
-      setLoadingBlocks(true);
-      const res = await fetch("/api/admin/saved-components");
-      if (res.ok) {
-        const data = await res.json();
-        setBuiltinBlocks(data.builtinComponents || []);
-        setSavedBlocks(data.savedComponents || []);
-      }
-    } catch (err) {
-      console.error("Failed to fetch saved components:", err);
-    } finally {
-      setLoadingBlocks(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!isSaveComponentModalOpen) {
-      fetchBlocks();
-    }
-  }, [activeTab, isSaveComponentModalOpen]);
+  const { data: blocksData, isLoading: loadingBlocks } = useSavedComponentsQuery(true);
+  const savedBlocks: any[] = (blocksData as any)?.savedComponents || [];
+  const builtinBlocks: any[] = (blocksData as any)?.builtinComponents || [];
 
   const normalizeCat = (cat: string) => {
     const c = (cat || "").toLowerCase().trim();
@@ -321,14 +265,24 @@ export default function EditorSidebar() {
 
   const handleDeleteSavedBlock = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirm("Delete this saved component from your library?")) return;
+    const ok = await feedback.confirm({
+      title: "Delete Saved Component",
+      message: "Delete this saved component from your library?",
+      confirmText: "Delete",
+      variant: "danger",
+    });
+    if (!ok) return;
     try {
       const res = await fetch(`/api/admin/saved-components/${id}`, { method: "DELETE" });
       if (res.ok) {
-        setSavedBlocks((prev) => prev.filter((b) => b.id !== id));
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.savedComponents });
+        feedback.success("Saved component deleted");
+      } else {
+        throw new Error("Failed to delete component");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Delete failed:", err);
+      feedback.error(err?.message || "Delete failed");
     }
   };
 
@@ -345,7 +299,7 @@ export default function EditorSidebar() {
   // Collapsed Sidebar View
   if (isCollapsed) {
     return (
-      <aside className="w-12 border-r border-slate-200 bg-white flex flex-col items-center py-3 h-[calc(100vh-64px)] select-none transition-all duration-200 z-10 shadow-xs">
+      <aside className="w-12 border-r border-slate-200 bg-white flex flex-col items-center py-3 h-full select-none transition-all duration-200 z-10 shadow-xs">
         <button
           onClick={() => setIsCollapsed(false)}
           className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors mb-4"
@@ -393,7 +347,7 @@ export default function EditorSidebar() {
 
   // Expanded Full Sidebar View
   return (
-    <aside className="w-72 border-r border-slate-200 bg-white flex flex-col h-[calc(100vh-64px)] select-none transition-all duration-200">
+    <aside className="w-72 border-r border-slate-200 bg-white flex flex-col h-full select-none transition-all duration-200">
       {/* Top Bar with Tabs and Collapse Button */}
       <div className="flex items-center border-b border-slate-200 bg-slate-50 p-1.5 gap-1">
         <button
@@ -432,7 +386,7 @@ export default function EditorSidebar() {
       {/* Tab 1: Elements (Primitives & Insert Shapes) */}
       {activeTab === "elements" ? (
         <div className="flex-1 overflow-y-auto p-3 space-y-3">
-          {/* Section A: Standard Content Primitives */}
+          {/* Section A: Form Content Elements (Clean Vertical List) */}
           <div>
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1 mb-1.5">
               Form Content Elements
@@ -459,7 +413,7 @@ export default function EditorSidebar() {
             </div>
           </div>
 
-          {/* Section B: Insert Shapes (Dedicated Group) */}
+          {/* Section B: Insert Shapes & Dividers */}
           <div className="pt-2 border-t border-slate-100">
             <button
               onClick={() => setIsShapesOpen(!isShapesOpen)}
@@ -467,7 +421,7 @@ export default function EditorSidebar() {
             >
               <span className="flex items-center gap-1.5">
                 <FiSquare className="w-3.5 h-3.5 text-slate-600" />
-                <span>Insert Shapes & Dividers</span>
+                <span>Insert Shapes &amp; Dividers</span>
               </span>
               <span>{isShapesOpen ? <FiChevronDown className="w-3 h-3" /> : <FiChevronRight className="w-3 h-3" />}</span>
             </button>

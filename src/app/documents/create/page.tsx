@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useMemo, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import Navbar from "@/components/Navbar";
 import NoteEditorForm from "@/components/editor/NoteEditorForm";
 import BuilderTokenForm from "@/components/editor/BuilderTokenForm";
@@ -10,7 +11,15 @@ import TemplatePreview from "@/components/preview/TemplatePreview";
 import BuilderTemplatePreview from "@/components/preview/BuilderTemplatePreview";
 import { TemplateProps, TEMPLATES } from "@/templates/registry";
 import { DynamicTokenDTO } from "@/types/template-builder";
-import { FiArrowLeft, FiLoader, FiZap, FiEdit3, FiFileText, FiSave } from "react-icons/fi";
+import {
+  useAdmissionDetailQuery,
+  useDocumentsTemplatesQuery,
+  usePatientsListQuery,
+} from "@/lib/queries/useAppQueries";
+import { Loader } from "@/components/ui/Loader";
+import { PageSkeleton } from "@/components/ui/Skeleton";
+import { StatusBar, useFeedback } from "@/components/ui/StatusFeedbackProvider";
+import { FiArrowLeft, FiZap, FiEdit3, FiFileText, FiSave } from "react-icons/fi";
 
 interface AvailableTemplateOption {
   id: string;
@@ -96,15 +105,55 @@ function getDefaultContentForTemplate(templateSlug: string): Record<string, stri
 
 function CreateDocumentContent() {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const feedback = useFeedback();
   const searchParams = useSearchParams();
   const initialAdmissionId = searchParams.get("admissionId") || "";
 
-  const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
   const [selectedAdmissionId, setSelectedAdmissionId] = useState(initialAdmissionId);
-  const [availableTemplates, setAvailableTemplates] = useState<AvailableTemplateOption[]>([]);
   const [selectedBuilderTemplateId, setSelectedBuilderTemplateId] = useState<string | null>(null);
   const [selectedTemplateSlug, setSelectedTemplateSlug] = useState<string>("discharge-summary");
-  const [admission, setAdmission] = useState<AdmissionDetail | null>(null);
+
+  const { data: templatesData } = useDocumentsTemplatesQuery();
+  const availableTemplates: AvailableTemplateOption[] = templatesData?.templates || [];
+
+  const { data: patientsData } = usePatientsListQuery("", 1, 50);
+  const admissions: AdmissionDetail[] = useMemo(() => {
+    const patients = patientsData?.patients;
+    if (!Array.isArray(patients)) return [];
+    const admList: AdmissionDetail[] = [];
+    for (const p of patients) {
+      if (p.admissions) {
+        for (const adm of p.admissions) {
+          admList.push({
+            ...adm,
+            patient: {
+              id: p.id,
+              name: p.name,
+              patientNumber: p.patientNumber,
+              age: p.age,
+              gender: p.gender,
+            },
+          });
+        }
+      }
+    }
+    return admList;
+  }, [patientsData]);
+
+  const {
+    data: admissionDetailData,
+    error: admissionDetailError,
+  } = useAdmissionDetailQuery(selectedAdmissionId);
+
+  const admission: AdmissionDetail | null = useMemo(() => {
+    if (!selectedAdmissionId) return null;
+    return (
+      admissionDetailData?.admission ||
+      admissions.find((a) => a.id === selectedAdmissionId) ||
+      null
+    );
+  }, [selectedAdmissionId, admissionDetailData, admissions]);
 
   const activeBuilderTemplate =
     availableTemplates.find((t) => t.id === selectedBuilderTemplateId) || null;
@@ -152,18 +201,6 @@ function CreateDocumentContent() {
     setAiContent(defaults);
   };
 
-  // Load published & built-in templates for selection
-  useEffect(() => {
-    fetch("/api/documents/templates")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data?.templates)) {
-          setAvailableTemplates(data.templates);
-        }
-      })
-      .catch((err) => console.error("Error loading templates:", err));
-  }, []);
-
   // Pre-fill deterministic SYSTEM tokens whenever a Visual Builder template + admission are active
   useEffect(() => {
     if (!selectedBuilderTemplateId || !selectedAdmissionId) return;
@@ -192,104 +229,36 @@ function CreateDocumentContent() {
     };
   }, [selectedBuilderTemplateId, selectedAdmissionId]);
 
-  // Load recent admissions for selection
+  // Pre-fill narrative defaults once admission loads
   useEffect(() => {
-    fetch("/api/patients?limit=50")
-      .then((res) => (res.ok ? res.json() : null))
-      .then(async (data) => {
-        if (data?.patients) {
-          const admList: AdmissionDetail[] = [];
-          for (const p of data.patients) {
-            if (p.admissions) {
-              for (const adm of p.admissions) {
-                admList.push({
-                  ...adm,
-                  patient: {
-                    id: p.id,
-                    name: p.name,
-                    patientNumber: p.patientNumber,
-                    age: p.age,
-                    gender: p.gender,
-                  },
-                });
-              }
-            }
+    if (!admissionDetailData?.admission) return;
+    const loaded = admissionDetailData.admission;
+    setGenerationError(null);
+    setAiContent((prev) => ({
+      ...prev,
+      ...(selectedTemplateSlug === "discharge-summary"
+        ? {
+            clinicalHistory:
+              prev.clinicalHistory || loaded.clinicalHistory || "",
+            examination:
+              prev.examination || loaded.examinationFindings || "",
           }
-          setAdmissions(admList);
-        }
-      });
-  }, []);
+        : {
+            chiefComplaints: prev.chiefComplaints || loaded.symptoms || "",
+            hopi: prev.hopi || loaded.clinicalHistory || "",
+          }),
+    }));
+  }, [admissionDetailData, selectedTemplateSlug]);
 
-  // Fetch complete admission details when selected
   useEffect(() => {
-    if (!selectedAdmissionId) {
-      setAdmission(null);
-      return;
+    if (admissionDetailError && !admission) {
+      setGenerationError(
+        admissionDetailError instanceof Error
+          ? admissionDetailError.message
+          : "Error loading admission details"
+      );
     }
-
-    // Check if we already have it in the loaded admissions list
-    const foundInList = admissions.find((a) => a.id === selectedAdmissionId);
-    if (foundInList) {
-      setAdmission(foundInList);
-    }
-
-    let isMounted = true;
-    fetch(`/api/admissions/${selectedAdmissionId}`)
-      .then(async (res) => {
-        if (res.status === 401) {
-          router.push(
-            `/login?redirect=${encodeURIComponent(
-              window.location.pathname + window.location.search
-            )}`
-          );
-          return null;
-        }
-        if (!res.ok) {
-          const errData = await res.json().catch(() => null);
-          throw new Error(
-            errData?.error || `Failed to fetch admission details (${res.status})`
-          );
-        }
-        return res.json();
-      })
-      .then((data) => {
-        if (!isMounted || !data?.admission) return;
-        setAdmission(data.admission);
-        setGenerationError(null);
-        // Pre-fill initial notes if available
-        setAiContent((prev) => ({
-          ...prev,
-          ...(selectedTemplateSlug === "discharge-summary"
-            ? {
-                clinicalHistory:
-                  prev.clinicalHistory || data.admission.clinicalHistory || "",
-                examination:
-                  prev.examination || data.admission.examinationFindings || "",
-              }
-            : {
-                chiefComplaints:
-                  prev.chiefComplaints || data.admission.symptoms || "",
-                hopi: prev.hopi || data.admission.clinicalHistory || "",
-              }),
-        }));
-      })
-      .catch((err) => {
-        if (isMounted) {
-          console.error("Error loading admission:", err);
-          if (!foundInList) {
-            setGenerationError(
-              err instanceof Error
-                ? err.message
-                : "Error loading admission details"
-            );
-          }
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [selectedAdmissionId]);
+  }, [admissionDetailError, admission]);
 
   // Generate full note using AI
   const handleGenerateNote = async () => {
@@ -327,13 +296,13 @@ function CreateDocumentContent() {
         activeBuilderTemplate?.name ||
         TEMPLATES[selectedTemplateSlug]?.name ||
         "Clinical document";
-      setSuccessBanner(
-        `${templateName} generated successfully! Review the populated fields below, edit any token, or open 'A4 Document Preview'.`
-      );
+      const msg = `${templateName} generated successfully! Review the populated fields below or open Document Preview.`;
+      setSuccessBanner(msg);
+      feedback.success(msg);
     } catch (err) {
-      setGenerationError(
-        err instanceof Error ? err.message : "Error during AI note generation"
-      );
+      const errMsg = err instanceof Error ? err.message : "Error during AI note generation";
+      setGenerationError(errMsg);
+      feedback.error(errMsg);
     } finally {
       setIsGenerating(false);
     }
@@ -363,6 +332,8 @@ function CreateDocumentContent() {
         throw new Error(data.error || "Failed to save draft");
       }
 
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
+      feedback.success("Document draft saved");
       router.push(`/documents/${data.document.id}`);
     } finally {
       setIsSaving(false);
@@ -501,10 +472,7 @@ function CreateDocumentContent() {
                   className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-semibold shadow-xs disabled:opacity-50 transition-colors"
                 >
                   {isGenerating ? (
-                    <>
-                      <FiLoader className="w-4 h-4 animate-spin" />
-                      <span>Generating Note with AI...</span>
-                    </>
+                    <Loader variant="inline" size="xs" color="white" label="Generating Note with AI..." />
                   ) : (
                     <>
                       <FiZap className="w-4 h-4" />
@@ -525,21 +493,26 @@ function CreateDocumentContent() {
         </div>
 
         {generationError && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
-            ❌ {generationError}
-          </div>
+          <StatusBar
+            variant="error"
+            critical
+            title="Generation error"
+            message={generationError}
+            onDismiss={() => setGenerationError(null)}
+            className="mb-6"
+          />
         )}
 
         {successBanner && (
-          <div className="mb-6 p-4 bg-green-50 border border-green-300 text-green-800 text-sm rounded-lg flex items-center justify-between shadow-xs">
-            <span>{successBanner}</span>
-            <button
-              onClick={() => setActiveTab("preview")}
-              className="ml-4 px-3 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-semibold"
-            >
-              View Document Preview →
-            </button>
-          </div>
+          <StatusBar
+            variant="success"
+            message={successBanner}
+            durationMs={6000}
+            onDismiss={() => setSuccessBanner(null)}
+            actionLabel="View Document Preview →"
+            onAction={() => setActiveTab("preview")}
+            className="mb-6"
+          />
         )}
 
         {/* Step 2: Editor and Preview Tabs */}
@@ -684,8 +657,11 @@ export default function CreateDocumentPage() {
   return (
     <Suspense
       fallback={
-        <div className="p-8 text-center text-sm text-gray-500">
-          Loading document generator...
+        <div className="min-h-screen bg-slate-100/80 flex flex-col md:flex-row">
+          <Navbar />
+          <main className="flex-1 min-w-0">
+            <PageSkeleton layout="detail" />
+          </main>
         </div>
       }
     >

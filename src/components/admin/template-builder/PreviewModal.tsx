@@ -1,17 +1,43 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
 import { SAMPLE_PREVIEW_DATA } from "@/lib/template-builder/data-resolver";
+import FontModeBar from "@/components/preview/FontModeBar";
+import type { PreviewFontOverride } from "@/lib/fonts/handwriting-style";
+import { Loader } from "@/components/ui/Loader";
+import { useFeedback } from "@/components/ui/StatusFeedbackProvider";
 import { FiDownload, FiX } from "react-icons/fi";
 
 export default function PreviewModal() {
+  const feedback = useFeedback();
   const { isPreviewOpen, setIsPreviewOpen, templateId, name, pages } = useTemplateBuilderStore();
 
   const [previewHtml, setPreviewHtml] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [selectedCase, setSelectedCase] = useState<string>("standard");
+  const [previewZoom, setPreviewZoom] = useState<number>(0.85);
+  const [fontOverride, setFontOverride] = useState<PreviewFontOverride>({ mode: "default" });
+
+  const paperMetrics = useMemo(() => {
+    const first = pages[0];
+    const widthMm = Math.max(...pages.map((p) => p.width || 210), 100);
+    const totalHeightMm =
+      pages.reduce((sum, p) => sum + (p.height || 297), 0) +
+      Math.max(0, pages.length - 1) * 5;
+    const paperLabel = ((first?.metadata as any)?.paperSize as string) || "A4";
+    const orientation =
+      (first?.width || 210) > (first?.height || 297) ? "Landscape" : "Portrait";
+    return {
+      widthMm,
+      totalHeightMm,
+      singleWidthMm: first?.width || 210,
+      singleHeightMm: first?.height || 297,
+      paperLabel,
+      orientation,
+    };
+  }, [pages]);
 
   const getPatientDataForCase = () => {
     if (selectedCase === "icu") {
@@ -38,6 +64,7 @@ export default function PreviewModal() {
           format: "html",
           patientData: getPatientDataForCase(),
           draft: { name, pages },
+          fontOverride,
         }),
       });
 
@@ -58,7 +85,8 @@ export default function PreviewModal() {
     if (isPreviewOpen) {
       fetchPreview();
     }
-  }, [isPreviewOpen, selectedCase]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPreviewOpen, selectedCase, pages, fontOverride]);
 
   const handleDownloadPdf = async () => {
     try {
@@ -70,6 +98,7 @@ export default function PreviewModal() {
           format: "pdf",
           patientData: getPatientDataForCase(),
           draft: { name, pages },
+          fontOverride,
         }),
       });
 
@@ -84,8 +113,9 @@ export default function PreviewModal() {
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
+      feedback.success("Preview PDF downloaded");
     } catch (err: any) {
-      alert(`Error downloading PDF: ${err.message}`);
+      feedback.error(`Error downloading PDF: ${err.message}`);
     } finally {
       setDownloadingPdf(false);
     }
@@ -93,27 +123,54 @@ export default function PreviewModal() {
 
   if (!isPreviewOpen) return null;
 
+  const unscaledHeightPx = paperMetrics.totalHeightMm * 3.7795275591;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="flex h-[92vh] w-full max-w-5xl flex-col rounded-xl bg-white shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4">
+      <div className="flex h-[94vh] w-full max-w-6xl flex-col rounded-2xl bg-surface shadow-2xl border border-border overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-5 py-3">
           <div className="flex items-center gap-3">
-            <h2 className="text-base font-bold text-slate-800">
-              Template Document Preview
+            <h2 className="text-base font-bold text-text-main">
+              Document Preview
             </h2>
-            <span className="text-xs text-slate-500 font-medium">
-              (Live Data-Bound Simulation)
+            <span className="rounded-full bg-primary-light border border-primary/20 px-2.5 py-0.5 text-[11px] font-semibold text-primary-dark">
+              {paperMetrics.paperLabel} ({paperMetrics.singleWidthMm}×{paperMetrics.singleHeightMm} mm ·{" "}
+              {paperMetrics.orientation} · {pages.length}p)
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-slate-500">Sample Patient:</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Zoom Controls */}
+            <div className="flex items-center gap-0.5 rounded-lg border border-border bg-surface-muted/60 p-0.5 text-xs">
+              {[0.5, 0.75, 0.85, 1, 1.25].map((z) => (
+                <button
+                  key={z}
+                  type="button"
+                  onClick={() => setPreviewZoom(z)}
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                    previewZoom === z
+                      ? "bg-primary text-white shadow-2xs"
+                      : "text-text-body hover:bg-white"
+                  }`}
+                >
+                  {Math.round(z * 100)}%
+                </button>
+              ))}
+            </div>
+
+            <FontModeBar
+              value={fontOverride}
+              onChange={setFontOverride}
+              showDefaultOption={true}
+            />
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-text-muted hidden sm:inline">Sample:</span>
               <select
                 value={selectedCase}
                 onChange={(e) => setSelectedCase(e.target.value)}
-                className="rounded border border-slate-300 bg-slate-50 px-2 py-1 text-xs text-slate-700"
+                className="rounded-lg border border-border-strong bg-white px-2 py-1 text-xs text-text-main"
               >
                 <option value="standard">General Medicine Patient</option>
                 <option value="icu">Critical Care / ICU Patient</option>
@@ -123,35 +180,49 @@ export default function PreviewModal() {
             <button
               onClick={handleDownloadPdf}
               disabled={downloadingPdf}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 transition-colors"
             >
               <FiDownload className="w-3.5 h-3.5" />
-              <span>{downloadingPdf ? "Generating PDF..." : "Download Preview PDF"}</span>
+              <span>{downloadingPdf ? "Generating PDF..." : "Download PDF"}</span>
             </button>
 
             <button
               onClick={() => setIsPreviewOpen(false)}
-              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+              className="rounded-lg p-1.5 text-text-muted hover:bg-surface-muted hover:text-text-main transition-colors"
+              title="Close Preview"
             >
               <FiX className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Preview Frame */}
-        <div className="flex-1 overflow-auto bg-slate-200 p-6">
+        {/* Exact Paper-Sized Scaled Preview Viewport */}
+        <div className="flex-1 overflow-auto bg-surface-subtle p-6 flex justify-center items-start">
           {loading ? (
-            <div className="flex h-full items-center justify-center text-sm font-medium text-slate-500">
-              Rendering preview with patient data...
+            <div className="flex h-full items-center justify-center">
+              <Loader size="md" label="Rendering preview with patient data..." />
             </div>
           ) : (
-            <div className="mx-auto w-[calc(210mm+20px)]">
+            <div
+              className="mx-auto shrink-0"
+              style={{
+                width: `${paperMetrics.widthMm}mm`,
+                height: `${paperMetrics.totalHeightMm}mm`,
+                transform: `scale(${previewZoom})`,
+                transformOrigin: "top center",
+                marginBottom:
+                  previewZoom < 1
+                    ? `-${Math.max(0, Math.round((1 - previewZoom) * unscaledHeightPx))}px`
+                    : `${Math.round((previewZoom - 1) * unscaledHeightPx) + 24}px`,
+              }}
+            >
               <iframe
                 srcDoc={previewHtml}
                 title="Template Document Preview"
-                className="w-[calc(210mm+20px)] min-h-[305mm] bg-white shadow-xl border border-slate-300 block"
+                className="w-full h-full bg-white shadow-2xl border border-slate-300 block"
                 style={{
-                  boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.2)",
+                  width: `${paperMetrics.widthMm}mm`,
+                  height: `${paperMetrics.totalHeightMm}mm`,
                 }}
               />
             </div>

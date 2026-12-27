@@ -1,6 +1,12 @@
 import { TemplateProps } from "../registry";
-import * as fs from "fs";
-import * as path from "path";
+import { buildEmbeddedFontsCss, CustomFontDTO } from "@/lib/fonts/font-service";
+import {
+  BLUE_PEN_SVG_FILTER,
+  BLUE_PEN_TEXT_SHADOW,
+  HANDWRITING_INK_COLOR,
+  PreviewFontOverride,
+  renderRoughHandwritingHtml,
+} from "@/lib/fonts/handwriting-style";
 
 /**
  * Intelligently wraps narrative clinical text onto individual dotted lines
@@ -40,11 +46,19 @@ function wrapTextIntoLines(text: string, maxCharsPerLine: number = 88): string[]
  * Render Doctor Initial Assessment as full HTML string for Playwright PDF generation.
  * (VSSH/DIAF/FORM/09)
  */
-export function renderDoctorInitialAssessmentHtml(props: TemplateProps): string {
+export function renderDoctorInitialAssessmentHtml(
+  props: TemplateProps,
+  options?: { fontOverride?: PreviewFontOverride; customFonts?: CustomFontDTO[] }
+): string {
   const p = props.patientData;
   const c = props.generatedContent || {};
+  const override = options?.fontOverride || props.fontOverride;
+  const isSystematic = override?.mode === "systematic";
+  const activeFont = isSystematic
+    ? override?.fontFamily || "Inter, Arial, sans-serif"
+    : override?.fontFamily || "'Kalam', cursive, sans-serif";
 
-  const fontBase64 = loadFontAsBase64("public/fonts/Kalam-Regular.woff2");
+  const embeddedFontsCss = buildEmbeddedFontsCss(options?.customFonts || []);
 
   const val = (key: string, fallback: string = "") => c[key] || fallback;
 
@@ -63,10 +77,11 @@ export function renderDoctorInitialAssessmentHtml(props: TemplateProps): string 
 
     let linesHtml = "";
     for (let i = 0; i < totalLines; i++) {
-      const lineText = esc(wrapped[i] || "");
+      const rawLine = wrapped[i] || "";
+      const lineHtml = isSystematic ? esc(rawLine) : renderRoughHandwritingHtml(rawLine);
       linesHtml += `
         <div class="dotted-line-row">
-          <span class="rough-narrative-handwriting">${lineText}</span>
+          <span class="rough-narrative-handwriting">${lineHtml}</span>
         </div>`;
     }
 
@@ -84,17 +99,7 @@ export function renderDoctorInitialAssessmentHtml(props: TemplateProps): string 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Doctor Initial Assessment - ${esc(p.name)}</title>
   <style>
-    ${
-      fontBase64
-        ? `
-    @font-face {
-      font-family: 'Kalam';
-      src: url(data:font/woff2;base64,${fontBase64}) format('woff2');
-      font-weight: 400;
-      font-style: normal;
-    }`
-        : ""
-    }
+    ${embeddedFontsCss}
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     @page { size: A4; margin: 0; }
@@ -332,14 +337,16 @@ export function renderDoctorInitialAssessmentHtml(props: TemplateProps): string 
 
     /* Rough real-handwriting typography for single values */
     .rough-handwriting {
-      font-family: ${fontBase64 ? "'Kalam', " : ""}'Segoe UI', Arial, sans-serif;
-      color: #083d8d;
+      font-family: ${activeFont};
+      color: ${isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR};
       font-size: 9.5pt;
       font-weight: 500;
-      letter-spacing: 0.015em;
-      text-shadow: 0.2px 0.2px 0.35px rgba(8, 61, 141, 0.4), -0.15px 0 0.2px rgba(8, 61, 141, 0.25);
-      filter: contrast(115%) brightness(97%);
-      -webkit-font-smoothing: subpixel-antialiased;
+      letter-spacing: ${isSystematic ? "normal" : "0.014em"};
+      ${
+        isSystematic
+          ? ""
+          : `text-shadow: ${BLUE_PEN_TEXT_SHADOW}; filter: url(#blue-pen-rough) contrast(112%) brightness(97%); -webkit-font-smoothing: subpixel-antialiased;`
+      }
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -347,14 +354,16 @@ export function renderDoctorInitialAssessmentHtml(props: TemplateProps): string 
 
     /* Rough real-handwriting typography for multi-line narrative sections */
     .rough-narrative-handwriting {
-      font-family: ${fontBase64 ? "'Kalam', " : ""}'Segoe UI', Arial, sans-serif;
-      color: #083d8d;
+      font-family: ${activeFont};
+      color: ${isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR};
       font-size: 9.5pt;
       font-weight: 500;
-      letter-spacing: 0.015em;
-      text-shadow: 0.2px 0.2px 0.35px rgba(8, 61, 141, 0.4), -0.15px 0 0.2px rgba(8, 61, 141, 0.25);
-      filter: contrast(115%) brightness(97%);
-      -webkit-font-smoothing: subpixel-antialiased;
+      letter-spacing: ${isSystematic ? "normal" : "0.014em"};
+      ${
+        isSystematic
+          ? ""
+          : `text-shadow: ${BLUE_PEN_TEXT_SHADOW}; filter: url(#blue-pen-rough) contrast(112%) brightness(97%); -webkit-font-smoothing: subpixel-antialiased;`
+      }
       white-space: normal;
       word-break: break-word;
       overflow-wrap: break-word;
@@ -363,19 +372,20 @@ export function renderDoctorInitialAssessmentHtml(props: TemplateProps): string 
     }
 
     .circled-choice {
-      font-family: ${fontBase64 ? "'Kalam', " : ""}'Segoe UI', Arial, sans-serif;
-      color: #083d8d;
+      font-family: ${activeFont};
+      color: ${isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR};
       font-weight: bold;
-      border: 1.2px solid #083d8d;
+      border: 1.2px solid ${isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR};
       border-radius: 50%;
       padding: 0.3mm 1.5mm;
       margin: 0 0.8mm;
       display: inline-block;
-      text-shadow: 0.2px 0.2px 0.35px rgba(8, 61, 141, 0.4);
+      ${isSystematic ? "" : `text-shadow: ${BLUE_PEN_TEXT_SHADOW};`}
     }
   </style>
 </head>
 <body>
+  ${isSystematic ? "" : BLUE_PEN_SVG_FILTER}
   <div class="page">
     <div class="outer-border">
 
@@ -638,18 +648,4 @@ function esc(str: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-function loadFontAsBase64(relativePath: string): string | null {
-  try {
-    const absolutePath = path.join(
-      process.cwd(),
-      "public",
-      relativePath.replace(/^public[\\/]/, "")
-    );
-    const buffer = fs.readFileSync(absolutePath);
-    return buffer.toString("base64");
-  } catch {
-    return null;
-  }
 }

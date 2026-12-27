@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
 import { TemplateCreateSchema } from "@/lib/validation/template-builder";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 
 export async function GET(request: NextRequest) {
   try {
@@ -112,6 +113,8 @@ export async function POST(request: NextRequest) {
       entityId: template.id,
       metadata: { name: template.name },
     });
+
+    invalidateCacheTags(CACHE_TAGS.TEMPLATES);
 
     return NextResponse.json({ success: true, template }, { status: 201 });
   } catch (error) {

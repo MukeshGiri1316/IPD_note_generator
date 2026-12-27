@@ -1,19 +1,28 @@
 import { TemplateProps } from "../registry";
-import * as fs from "fs";
-import * as path from "path";
+import { buildEmbeddedFontsCss, CustomFontDTO } from "@/lib/fonts/font-service";
+import {
+  BLUE_PEN_SVG_FILTER,
+  BLUE_PEN_TEXT_SHADOW,
+  HANDWRITING_INK_COLOR,
+  PreviewFontOverride,
+  renderRoughHandwritingHtml,
+} from "@/lib/fonts/handwriting-style";
 
-/**
- * Render the discharge summary as a full HTML string — used by Playwright PDF.
- *
- * Fixed layout: clean formal hospital borders and headers in black.
- * Dynamic entries (patient details & clinical sections): rendered in blue pen ink (#084298) with Kalam handwriting font.
- */
-export function renderDischargeSummaryHtml(props: TemplateProps): string {
+export function renderDischargeSummaryHtml(
+  props: TemplateProps,
+  options?: { fontOverride?: PreviewFontOverride; customFonts?: CustomFontDTO[] }
+): string {
   const p = props.patientData;
   const c = props.generatedContent;
+  const override = options?.fontOverride || props.fontOverride;
+  const isSystematic = override?.mode === "systematic";
+  const activeFont = isSystematic
+    ? override?.fontFamily || "Inter, Arial, sans-serif"
+    : override?.fontFamily || "'Kalam', cursive, sans-serif";
 
-  // Load handwriting font as base64 for PDF embedding
-  const fontBase64 = loadFontAsBase64("public/fonts/Kalam-Regular.woff2");
+  const embeddedFontsCss = buildEmbeddedFontsCss(options?.customFonts || []);
+  const formatDynamic = (txt: string) =>
+    isSystematic ? esc(txt) : renderRoughHandwritingHtml(txt);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -22,13 +31,7 @@ export function renderDischargeSummaryHtml(props: TemplateProps): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Discharge Summary - ${esc(p.name)}</title>
   <style>
-    ${fontBase64 ? `
-    @font-face {
-      font-family: 'Kalam';
-      src: url(data:font/woff2;base64,${fontBase64}) format('woff2');
-      font-weight: 400;
-      font-style: normal;
-    }` : ""}
+    ${embeddedFontsCss}
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     @page { size: A4; margin: 0; }
@@ -97,16 +100,17 @@ export function renderDischargeSummaryHtml(props: TemplateProps): string {
     .info-table .label { font-weight: bold; white-space: nowrap; color: #000; }
     .info-table .colon { text-align: center; padding: 1.5mm 1mm; color: #000; }
 
-    /* Blue pen handwriting typography for patient placeholders with rough pen texture */
     .info-table .value {
-      font-family: ${fontBase64 ? "'Kalam', " : ""}'Segoe UI', Arial, sans-serif;
-      color: #083d8d;
+      font-family: ${activeFont};
+      color: ${isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR};
       font-size: 10pt;
       font-weight: 500;
-      letter-spacing: 0.015em;
-      text-shadow: 0.2px 0.2px 0.35px rgba(8, 61, 141, 0.4), -0.15px 0 0.2px rgba(8, 61, 141, 0.25);
-      filter: contrast(115%) brightness(97%);
-      -webkit-font-smoothing: subpixel-antialiased;
+      letter-spacing: ${isSystematic ? "normal" : "0.014em"};
+      ${
+        isSystematic
+          ? ""
+          : `text-shadow: ${BLUE_PEN_TEXT_SHADOW}; filter: url(#blue-pen-rough) contrast(112%) brightness(97%); -webkit-font-smoothing: subpixel-antialiased;`
+      }
     }
 
     .section { margin-bottom: 3mm; }
@@ -120,18 +124,19 @@ export function renderDischargeSummaryHtml(props: TemplateProps): string {
       color: #000;
     }
 
-    /* Blue pen handwriting typography for generated clinical content with rough pen texture */
     .section-content {
       margin: 1mm 0 0 0;
       white-space: pre-wrap;
-      font-family: ${fontBase64 ? "'Kalam', " : ""}'Segoe UI', Arial, sans-serif;
-      color: #083d8d;
+      font-family: ${activeFont};
+      color: ${isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR};
       font-size: 10.5pt;
       line-height: 1.45;
-      letter-spacing: 0.015em;
-      text-shadow: 0.2px 0.2px 0.35px rgba(8, 61, 141, 0.4), -0.15px 0 0.2px rgba(8, 61, 141, 0.25);
-      filter: contrast(115%) brightness(97%);
-      -webkit-font-smoothing: subpixel-antialiased;
+      letter-spacing: ${isSystematic ? "normal" : "0.014em"};
+      ${
+        isSystematic
+          ? ""
+          : `text-shadow: ${BLUE_PEN_TEXT_SHADOW}; filter: url(#blue-pen-rough) contrast(112%) brightness(97%); -webkit-font-smoothing: subpixel-antialiased;`
+      }
     }
 
     .footer {
@@ -156,6 +161,7 @@ export function renderDischargeSummaryHtml(props: TemplateProps): string {
   </style>
 </head>
 <body>
+  ${isSystematic ? "" : BLUE_PEN_SVG_FILTER}
   <div class="page">
 
     <!-- Hospital Header -->
@@ -174,41 +180,41 @@ export function renderDischargeSummaryHtml(props: TemplateProps): string {
       <tr>
         <td class="label">Patient Name</td>
         <td class="colon">:</td>
-        <td class="value">${esc(p.name)}</td>
+        <td class="value">${formatDynamic(p.name)}</td>
         <td class="label">IPD No.</td>
         <td class="colon">:</td>
-        <td class="value">${esc(p.ipdNumber)}</td>
+        <td class="value">${formatDynamic(p.ipdNumber)}</td>
       </tr>
       <tr>
         <td class="label">Age / Gender</td>
         <td class="colon">:</td>
-        <td class="value">${esc(String(p.age))} yrs / ${esc(p.gender)}</td>
+        <td class="value">${formatDynamic(`${p.age} yrs / ${p.gender}`)}</td>
         <td class="label">Reg. No.</td>
         <td class="colon">:</td>
-        <td class="value">${esc(p.patientNumber)}</td>
+        <td class="value">${formatDynamic(p.patientNumber)}</td>
       </tr>
       <tr>
         <td class="label">Date of Admission</td>
         <td class="colon">:</td>
-        <td class="value">${esc(p.admissionDate)}</td>
+        <td class="value">${formatDynamic(p.admissionDate)}</td>
         <td class="label">Date of Discharge</td>
         <td class="colon">:</td>
-        <td class="value">${esc(p.dischargeDate || "—")}</td>
+        <td class="value">${formatDynamic(p.dischargeDate || "—")}</td>
       </tr>
       <tr>
         <td class="label">Diagnosis</td>
         <td class="colon">:</td>
-        <td colspan="4" class="value">${esc(p.primaryDiagnosis)}${p.secondaryDiagnosis ? " / " + esc(p.secondaryDiagnosis) : ""}</td>
+        <td colspan="4" class="value">${formatDynamic(`${p.primaryDiagnosis}${p.secondaryDiagnosis ? " / " + p.secondaryDiagnosis : ""}`)}</td>
       </tr>
     </table>
 
     <!-- Clinical Sections -->
-    ${section("Clinical History", c.clinicalHistory)}
-    ${section("Examination", c.examination)}
-    ${section("Investigation Summary", c.investigationSummary)}
-    ${section("Hospital Course", c.hospitalCourse)}
-    ${section("Condition at Discharge", c.conditionAtDischarge)}
-    ${section("Discharge Advice", c.dischargeAdvice)}
+    ${section("Clinical History", c.clinicalHistory, isSystematic)}
+    ${section("Examination", c.examination, isSystematic)}
+    ${section("Investigation Summary", c.investigationSummary, isSystematic)}
+    ${section("Hospital Course", c.hospitalCourse, isSystematic)}
+    ${section("Condition at Discharge", c.conditionAtDischarge, isSystematic)}
+    ${section("Discharge Advice", c.dischargeAdvice, isSystematic)}
 
     <!-- Footer -->
     <div class="footer">
@@ -231,11 +237,14 @@ export function renderDischargeSummaryHtml(props: TemplateProps): string {
 </html>`;
 }
 
-function section(title: string, content?: string): string {
+function section(title: string, content?: string, isSystematic = false): string {
+  const rendered = isSystematic
+    ? esc(content || "—")
+    : renderRoughHandwritingHtml(content || "—");
   return `
     <div class="section">
       <div class="section-title">${esc(title)}</div>
-      <p class="section-content">${esc(content || "—")}</p>
+      <p class="section-content">${rendered}</p>
     </div>`;
 }
 
@@ -245,18 +254,4 @@ function esc(str: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-function loadFontAsBase64(relativePath: string): string | null {
-  try {
-    const absolutePath = path.join(
-      process.cwd(),
-      "public",
-      relativePath.replace(/^public[\\/]/, ""),
-    );
-    const buffer = fs.readFileSync(absolutePath);
-    return buffer.toString("base64");
-  } catch {
-    return null;
-  }
 }

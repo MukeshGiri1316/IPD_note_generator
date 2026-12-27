@@ -41,8 +41,15 @@ function normalizeCell(cell: any): TableCell {
       align: cell.align || "left",
       fontWeight: cell.fontWeight || "normal",
       fontSize: cell.fontSize,
+      fontStyle: cell.fontStyle,
+      textDecoration: cell.textDecoration,
+      fontFamily: cell.fontFamily,
       color: cell.color,
       backgroundColor: cell.backgroundColor,
+      paddingTop: cell.paddingTop,
+      paddingRight: cell.paddingRight,
+      paddingBottom: cell.paddingBottom,
+      paddingLeft: cell.paddingLeft,
       colSpan: cell.colSpan || 1,
       rowSpan: cell.rowSpan || 1,
       isMerged: !!cell.isMerged,
@@ -93,6 +100,8 @@ export default function TableEditorModal({
   const [cellPadding, setCellPadding] = useState<number>(2);
   const [headerBg, setHeaderBg] = useState<string>("#0f172a");
   const [headerColor, setHeaderColor] = useState<string>("#ffffff");
+  const [tableFontSize, setTableFontSize] = useState<number>(10);
+  const [headerFontSize, setHeaderFontSize] = useState<number>(11);
   const [cellBorderHorizontal, setCellBorderHorizontal] = useState<boolean>(true);
   const [cellBorderVertical, setCellBorderVertical] = useState<boolean>(true);
   const [stripedRows, setStripedRows] = useState<boolean>(false);
@@ -146,6 +155,8 @@ export default function TableEditorModal({
       setCellPadding(properties.cellPadding ?? 2);
       setHeaderBg(properties.headerBg || "#1e293b");
       setHeaderColor(properties.headerColor || "#ffffff");
+      setTableFontSize(properties.fontSize || 10);
+      setHeaderFontSize(properties.headerFontSize || properties.fontSize || 11);
       setCellBorderHorizontal(properties.cellBorderHorizontal !== false);
       setCellBorderVertical(properties.cellBorderVertical !== false);
       setStripedRows(!!properties.stripedRows);
@@ -561,6 +572,8 @@ export default function TableEditorModal({
       cellPadding,
       headerBg,
       headerColor,
+      fontSize: tableFontSize,
+      headerFontSize,
       cellBorderHorizontal,
       cellBorderVertical,
       stripedRows,
@@ -904,6 +917,28 @@ export default function TableEditorModal({
                 <span>Zebra Striping</span>
               </label>
 
+              <div className="flex items-center gap-2 rounded-lg bg-white border border-slate-300 px-3 py-1 text-xs shadow-xs">
+                <span className="text-slate-600 font-medium">Body Font (px):</span>
+                <input
+                  type="number"
+                  min={6}
+                  max={36}
+                  value={tableFontSize}
+                  onChange={(e) => setTableFontSize(Math.max(6, Math.min(36, parseInt(e.target.value, 10) || 10)))}
+                  className="w-12 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-semibold text-slate-800"
+                />
+                <span className="text-slate-300">|</span>
+                <span className="text-slate-600 font-medium">Header (px):</span>
+                <input
+                  type="number"
+                  min={6}
+                  max={36}
+                  value={headerFontSize}
+                  onChange={(e) => setHeaderFontSize(Math.max(6, Math.min(36, parseInt(e.target.value, 10) || 11)))}
+                  className="w-12 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-semibold text-slate-800"
+                />
+              </div>
+
               <span className="text-xs text-slate-600 flex items-center gap-1 ml-2">
                 <FiInfo className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                 <span>Click any cell to edit text, merge rows/cols, or set custom borders.</span>
@@ -949,8 +984,8 @@ export default function TableEditorModal({
                               type="text"
                               value={h}
                               onChange={(e) => handleHeaderChange(colIdx, e.target.value)}
-                              className="w-full bg-transparent font-bold text-xs focus:outline-none focus:ring-1 focus:ring-blue-400 rounded px-1"
-                              style={{ color: headerColor }}
+                              className="w-full bg-transparent font-bold focus:outline-none focus:ring-1 focus:ring-blue-400 rounded px-1"
+                              style={{ color: headerColor, fontSize: `${headerFontSize}px` }}
                             />
                             {headers.length > 1 && (
                               <button
@@ -1030,20 +1065,29 @@ export default function TableEditorModal({
                             };
                           }
 
+                          const cellPadTop = (cell.paddingTop !== undefined ? cell.paddingTop : cellPadding) * 3.78;
+                          const cellPadRight = (cell.paddingRight !== undefined ? cell.paddingRight : cellPadding) * 3.78;
+                          const cellPadBottom = (cell.paddingBottom !== undefined ? cell.paddingBottom : cellPadding) * 3.78;
+                          const cellPadLeft = (cell.paddingLeft !== undefined ? cell.paddingLeft : cellPadding) * 3.78;
+
                           return (
                             <td
                               key={`cell-${rowIdx}-${colIdx}`}
                               colSpan={cSpan}
                               rowSpan={rSpan}
                               onClick={() => setSelectedCellPos({ row: rowIdx, col: colIdx })}
-                              className={`min-w-[130px] p-2.5 cursor-pointer transition-all relative ${
+                              className={`min-w-[130px] cursor-pointer transition-all relative ${
                                 isSelected
                                   ? "ring-2 ring-blue-600 ring-inset bg-blue-50/70"
                                   : "hover:bg-slate-50"
                               }`}
                               style={{
-                                backgroundColor: cell.backgroundColor || defaultRowBg,
+                                backgroundColor: cell.backgroundColor && cell.backgroundColor !== "transparent" ? cell.backgroundColor : (stripedRows && isEvenRow ? "#f8fafc" : "transparent"),
                                 textAlign: cell.align || "left",
+                                paddingTop: `${cellPadTop}px`,
+                                paddingRight: `${cellPadRight}px`,
+                                paddingBottom: `${cellPadBottom}px`,
+                                paddingLeft: `${cellPadLeft}px`,
                                 ...cellBorderStyles,
                               }}
                             >
@@ -1070,12 +1114,12 @@ export default function TableEditorModal({
                                 </div>
                               ) : (
                                 <div
-                                  className={`text-xs whitespace-pre-wrap ${
+                                  className={`whitespace-pre-wrap ${
                                     cell.fontWeight === "bold" ? "font-bold" : "font-normal"
                                   }`}
                                   style={{
                                     color: cell.color || "#0f172a",
-                                    fontSize: cell.fontSize ? `${cell.fontSize}px` : "12px",
+                                    fontSize: `${cell.fontSize || tableFontSize}px`,
                                   }}
                                 >
                                   {cell.content || (
@@ -1402,9 +1446,9 @@ export default function TableEditorModal({
                         />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-slate-500 text-[11px] mb-1">Alignment</label>
+                          <label className="block text-slate-500 text-[11px] mb-1">Align</label>
                           <select
                             value={activeCell.align || "left"}
                             onChange={(e) =>
@@ -1435,6 +1479,24 @@ export default function TableEditorModal({
                             <option value="bold">Bold</option>
                           </select>
                         </div>
+
+                        <div>
+                          <label className="block text-slate-500 text-[11px] mb-1">Font (px)</label>
+                          <input
+                            type="number"
+                            min={6}
+                            max={48}
+                            value={activeCell.fontSize ?? ""}
+                            placeholder={String(tableFontSize)}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              handleUpdateCell(selectedCellPos.row, selectedCellPos.col, {
+                                fontSize: raw ? Math.max(6, Math.min(48, parseInt(raw, 10) || tableFontSize)) : undefined,
+                              });
+                            }}
+                            className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                          />
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">
@@ -1453,10 +1515,23 @@ export default function TableEditorModal({
                         </div>
 
                         <div>
-                          <label className="block text-slate-500 text-[11px] mb-1">Background</label>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-slate-500 text-[11px]">Background</label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateCell(selectedCellPos.row, selectedCellPos.col, {
+                                  backgroundColor: "transparent",
+                                })
+                              }
+                              className="text-[10px] text-blue-600 hover:underline"
+                            >
+                              Clear
+                            </button>
+                          </div>
                           <input
                             type="color"
-                            value={activeCell.backgroundColor || "#ffffff"}
+                            value={activeCell.backgroundColor && activeCell.backgroundColor !== "transparent" ? activeCell.backgroundColor : "#ffffff"}
                             onChange={(e) =>
                               handleUpdateCell(selectedCellPos.row, selectedCellPos.col, {
                                 backgroundColor: e.target.value,
@@ -1475,6 +1550,7 @@ export default function TableEditorModal({
                         onClick={() =>
                           openAssetPicker((asset) => {
                             handleUpdateCell(selectedCellPos.row, selectedCellPos.col, {
+                              type: "image",
                               imageUrl: asset.secureUrl,
                               assetId: asset.id,
                             });
@@ -1515,6 +1591,7 @@ export default function TableEditorModal({
                           value={activeCell.imageUrl || ""}
                           onChange={(e) =>
                             handleUpdateCell(selectedCellPos.row, selectedCellPos.col, {
+                              type: "image",
                               imageUrl: e.target.value,
                             })
                           }
@@ -1524,6 +1601,44 @@ export default function TableEditorModal({
                       </div>
                     </div>
                   )}
+
+                  {/* 4-Side Cell Padding (Applies to Text & Image Cells) */}
+                  <div className="pt-3 border-t border-slate-200 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-semibold text-slate-700">
+                        Cell Padding (mm) — Any Side
+                      </label>
+                      <span className="text-[10px] text-slate-400">Default: {cellPadding}mm</span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          { key: "paddingTop", label: "Top" },
+                          { key: "paddingRight", label: "Right" },
+                          { key: "paddingBottom", label: "Bottom" },
+                          { key: "paddingLeft", label: "Left" },
+                        ] as const
+                      ).map((side) => (
+                        <div key={side.key}>
+                          <span className="block text-[9px] text-slate-500 mb-0.5">{side.label}</span>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            value={activeCell[side.key] ?? ""}
+                            placeholder={String(cellPadding)}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              handleUpdateCell(selectedCellPos.row, selectedCellPos.col, {
+                                [side.key]: raw === "" ? undefined : Math.max(0, parseFloat(raw) || 0),
+                              });
+                            }}
+                            className="w-full rounded border border-slate-300 bg-white px-1.5 py-1 text-xs"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : (

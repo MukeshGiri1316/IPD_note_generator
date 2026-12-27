@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
-import { prisma } from "@/lib/prisma";
+import { getCachedDashboardData } from "@/lib/cache/server-cache";
 import { requireSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import {
@@ -27,23 +27,13 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  // Fetch summary counts
-  const [patientCount, activeAdmissionCount, documentCount] = await Promise.all([
-    prisma.patient.count(),
-    prisma.admission.count({ where: { status: "ACTIVE" } }),
-    prisma.document.count(),
-  ]);
-
-  const recentAdmissions = await prisma.admission.findMany({
-    take: 6,
-    orderBy: { createdAt: "desc" },
-    include: {
-      patient: true,
-      documents: {
-        select: { id: true, status: true },
-      },
-    },
-  });
+  // Fetch cached summary counts & recent admissions (revalidated automatically on mutations)
+  const {
+    patientCount,
+    activeAdmissionCount,
+    documentCount,
+    recentAdmissions,
+  } = await getCachedDashboardData();
 
   const todayFormatted = new Intl.DateTimeFormat("en-US", {
     weekday: "long",

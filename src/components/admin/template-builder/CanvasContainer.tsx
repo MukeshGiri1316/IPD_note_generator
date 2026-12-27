@@ -3,21 +3,22 @@
 import React from "react";
 import dynamic from "next/dynamic";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
+import { Loader } from "@/components/ui/Loader";
+import { useFeedback } from "@/components/ui/StatusFeedbackProvider";
+import { FiChevronLeft, FiChevronRight, FiPlus, FiTrash2 } from "react-icons/fi";
 
 // Dynamically import KonvaStage with SSR disabled because Konva requires window/canvas
 const KonvaStage = dynamic(() => import("./KonvaStage"), {
   ssr: false,
   loading: () => (
     <div className="flex h-full w-full items-center justify-center bg-slate-200">
-      <div className="flex flex-col items-center gap-2">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
-        <span className="text-sm font-medium text-slate-600">Loading Canvas...</span>
-      </div>
+      <Loader size="md" label="Loading Canvas..." />
     </div>
   ),
 });
 
 export default function CanvasContainer() {
+  const feedback = useFeedback();
   const {
     pages,
     currentPageIndex,
@@ -59,15 +60,15 @@ export default function CanvasContainer() {
 
           <button
             onClick={addPage}
-            className="flex items-center gap-1 rounded bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-600 transition-colors border border-slate-200"
-            title="Add a new A4 page"
+            className="flex items-center gap-1 rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-primary-light hover:text-primary transition-colors border border-slate-200"
+            title="Add a new page"
           >
-            <span>+</span>
+            <FiPlus className="w-3.5 h-3.5" />
             <span>Add Page</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-4 text-xs text-slate-600">
+        <div className="flex items-center gap-3 text-xs text-slate-600">
           <span>
             Page <span className="font-semibold text-slate-900">{currentPageIndex + 1}</span> of{" "}
             <span className="font-semibold text-slate-900">{totalPages}</span>
@@ -80,7 +81,7 @@ export default function CanvasContainer() {
               className="rounded p-1 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
               title="Previous Page"
             >
-              ◀
+              <FiChevronLeft className="w-4 h-4" />
             </button>
             <button
               onClick={() => setCurrentPageIndex(Math.min(totalPages - 1, currentPageIndex + 1))}
@@ -88,20 +89,28 @@ export default function CanvasContainer() {
               className="rounded p-1 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
               title="Next Page"
             >
-              ▶
+              <FiChevronRight className="w-4 h-4" />
             </button>
           </div>
 
           {totalPages > 1 && (
             <button
-              onClick={() => {
-                if (confirm(`Are you sure you want to delete Page ${currentPageIndex + 1}?`)) {
+              onClick={async () => {
+                const ok = await feedback.confirm({
+                  title: "Delete Page",
+                  message: `Are you sure you want to delete Page ${currentPageIndex + 1}?`,
+                  confirmText: "Delete Page",
+                  variant: "danger",
+                });
+                if (ok) {
                   removePage(currentPageIndex);
+                  feedback.info(`Page ${currentPageIndex + 1} removed`);
                 }
               }}
-              className="rounded px-2 py-1 text-red-600 hover:bg-red-50 hover:text-red-700 transition-colors"
+              className="inline-flex items-center gap-1 rounded px-2 py-1 text-red-600 hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer"
             >
-              Delete Current Page
+              <FiTrash2 className="w-3.5 h-3.5" />
+              <span>Delete Page</span>
             </button>
           )}
         </div>

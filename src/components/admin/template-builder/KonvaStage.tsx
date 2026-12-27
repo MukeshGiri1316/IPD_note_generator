@@ -4,6 +4,15 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Stage, Layer, Rect, Text as KonvaText, Image as KonvaImage, Line as KonvaLine, Transformer, Group } from "react-konva";
 import { useTemplateBuilderStore } from "@/lib/template-builder/store";
 import { RichTextRun, TemplateComponentData } from "@/types/template-builder";
+import {
+  RunStyleState,
+  applyStylePatchToEditorSelection,
+  insertTokenIntoRichEditor,
+  registerInlineRichBridge,
+  rgbToHex,
+  runsToEditableHtml,
+  serializeDomToRuns,
+} from "@/lib/template-builder/rich-text";
 
 const MM_TO_PX = 3.7795275591;
 const PX_TO_MM = 1 / MM_TO_PX;
@@ -217,6 +226,53 @@ function snapToGrid(valueMm: number, gridSizeMm: number): number {
   return Math.round(valueMm / gridSizeMm) * gridSizeMm;
 }
 
+// Table Cell Image helper so images in table cells render accurately on canvas
+function KonvaTableCellImage({
+  url,
+  x,
+  y,
+  width,
+  height,
+  align = "left",
+}: {
+  url: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  align?: string;
+}) {
+  const [img] = useHtmlImage(url);
+  if (!url || !img) {
+    return (
+      <KonvaText
+        text={url ? "Loading..." : "[Image]"}
+        x={x}
+        y={Math.max(y, y + (height - 10) / 2)}
+        width={Math.max(4, width)}
+        fontSize={9}
+        fill="#64748b"
+        align={align}
+        ellipsis
+      />
+    );
+  }
+  const natW = img.naturalWidth || width;
+  const natH = img.naturalHeight || height;
+  const scale = Math.min(width / natW, height / natH);
+  const drawW = Math.max(4, natW * scale);
+  const drawH = Math.max(4, natH * scale);
+  const drawX =
+    align === "center"
+      ? x + (width - drawW) / 2
+      : align === "right"
+      ? x + (width - drawW)
+      : x;
+  const drawY = y + Math.max(0, (height - drawH) / 2);
+
+  return <KonvaImage image={img} x={drawX} y={drawY} width={drawW} height={drawH} />;
+}
+
 // Single Image Component for Konva
 function CanvasImageItem({
   component,
@@ -233,12 +289,18 @@ function CanvasImageItem({
 }) {
   const shapeRef = useRef<any>(null);
   const imageUrl = component.asset?.secureUrl || component.properties?.url || "";
-  const [image] = useHtmlImage(imageUrl || "/placeholder-image.png");
+  const [image] = useHtmlImage(imageUrl);
 
   const x = component.position.x * MM_TO_PX;
   const y = component.position.y * MM_TO_PX;
   const width = component.dimensions.width * MM_TO_PX;
   const height = component.dimensions.height * MM_TO_PX;
+  const p = component.properties || {};
+  const padT = (p.paddingTop ?? 0) * MM_TO_PX;
+  const padR = (p.paddingRight ?? 0) * MM_TO_PX;
+  const padB = (p.paddingBottom ?? 0) * MM_TO_PX;
+  const padL = (p.paddingLeft ?? 0) * MM_TO_PX;
+  const bg = p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : "transparent";
 
   return (
     <Group
@@ -265,13 +327,18 @@ function CanvasImageItem({
         });
       }}
     >
+      {bg !== "transparent" && (
+        <Rect width={width} height={height} fill={bg} listening={false} />
+      )}
       {image ? (
         <KonvaImage
           ref={shapeRef}
           image={image}
-          width={width}
-          height={height}
-          opacity={component.properties?.opacity ?? 1}
+          x={padL}
+          y={padT}
+          width={Math.max(4, width - padL - padR)}
+          height={Math.max(4, height - padT - padB)}
+          opacity={p.opacity ?? 1}
         />
       ) : (
         <Group>
@@ -279,19 +346,23 @@ function CanvasImageItem({
             ref={shapeRef}
             width={width}
             height={height}
-            fill="#f1f5f9"
+            fill={bg}
             stroke="#94a3b8"
             strokeWidth={1}
             dash={[4, 4]}
           />
           <KonvaText
-            text={component.type === "signature" ? "✍️ Signature Placeholder" : "🖼️ Image Placeholder"}
-            width={width}
-            height={height}
-            align="center"
+            text={component.type === "signature" ? (p.signerName || p.label || "Signature Placeholder") : "Image Placeholder"}
+            x={padL}
+            y={padT}
+            width={Math.max(10, width - padL - padR)}
+            height={Math.max(10, height - padT - padB)}
+            align={p.align || "center"}
             verticalAlign="middle"
-            fontSize={11}
-            fill="#64748b"
+            fontSize={p.fontSize || 11}
+            fontFamily={p.fontFamily || "Inter, sans-serif"}
+            fontStyle={`${p.fontWeight === "bold" ? "bold " : ""}${p.fontStyle === "italic" ? "italic" : ""}`.trim() || "normal"}
+            fill={p.color || "#64748b"}
           />
         </Group>
       )}
@@ -338,7 +409,11 @@ function CanvasTableItem({
     ["Item 2", "Details 2", "Remark 2"],
   ];
 
-  const colCount = Math.max(1, headers.length, rawRows[0]?.length || 1);
+  const colCount = Math.max(
+    1,
+    showHeader ? headers.length : 0,
+    ...rawRows.map((r: any) => (Array.isArray(r) ? r.length : 1))
+  );
   const rowCount = Math.max(1, rawRows.length);
   const colWidth = width / colCount;
 
@@ -401,12 +476,12 @@ function CanvasTableItem({
         });
       }}
     >
-      {/* Table White Background (Outer border drawn as 4 independent lines below) */}
+      {/* Table Background (Transparent by default unless user picks a fill color) */}
       <Rect
         ref={shapeRef}
         width={width}
         height={height}
-        fill="#ffffff"
+        fill={p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : "transparent"}
         cornerRadius={borderRadius}
       />
 
@@ -421,29 +496,34 @@ function CanvasTableItem({
             fill={headerBg}
             cornerRadius={[borderRadius, borderRadius, 0, 0]}
           />
-          {headers.map((h, colIdx) => (
-            <Group key={`th-${colIdx}`} x={colIdx * colWidth} y={0}>
-              <KonvaText
-                text={String(h || "")}
-                x={4}
-                y={Math.max(2, (headerHeight - 12) / 2)}
-                width={colWidth - 8}
-                fontSize={11}
-                fontStyle="bold"
-                fill={headerColor}
-                ellipsis
-                wrap="none"
-              />
-              {gridHasStroke && p.cellBorderVertical !== false && colIdx < colCount - 1 && (
-                <KonvaLine
-                  points={[colWidth, 0, colWidth, headerHeight]}
-                  stroke={gridVColor}
-                  strokeWidth={gridWidth}
-                  dash={gridDash}
+          {headers.map((h, colIdx) => {
+            const hPadL = (p.paddingLeft ?? p.cellPadding ?? 1.5) * MM_TO_PX;
+            const hPadR = (p.paddingRight ?? p.cellPadding ?? 1.5) * MM_TO_PX;
+            return (
+              <Group key={`th-${colIdx}`} x={colIdx * colWidth} y={0}>
+                <KonvaText
+                  text={String(h || "")}
+                  x={hPadL}
+                  y={Math.max(2, (headerHeight - (p.headerFontSize || p.fontSize || 11) * 1.15) / 2)}
+                  width={Math.max(6, colWidth - hPadL - hPadR)}
+                  fontSize={p.headerFontSize || p.fontSize || 11}
+                  fontFamily={p.fontFamily || "Inter, sans-serif"}
+                  fontStyle="bold"
+                  fill={headerColor}
+                  ellipsis
+                  wrap="none"
                 />
-              )}
-            </Group>
-          ))}
+                {gridHasStroke && p.cellBorderVertical !== false && colIdx < colCount - 1 && (
+                  <KonvaLine
+                    points={[colWidth, 0, colWidth, headerHeight]}
+                    stroke={gridVColor}
+                    strokeWidth={gridWidth}
+                    dash={gridDash}
+                  />
+                )}
+              </Group>
+            );
+          })}
           {/* Header bottom dividing line */}
           {gridHasStroke && p.cellBorderHorizontal !== false && (
             <KonvaLine
@@ -473,10 +553,25 @@ function CanvasTableItem({
               const cellH = rowHeight * rowSpan;
 
               const cellX = colIdx * colWidth;
-              const cellType = isObj && rawCell.type === "image" ? "image" : "text";
-              const cellBg = isObj && rawCell.backgroundColor ? rawCell.backgroundColor : null;
+              const cellType = isObj && (rawCell.type === "image" || Boolean(rawCell.imageUrl)) ? "image" : "text";
+              const cellBg = isObj && rawCell.backgroundColor && rawCell.backgroundColor !== "transparent" ? rawCell.backgroundColor : null;
               const cellContent = isObj ? String(rawCell.content || "") : String(rawCell || "");
               const cellAlign = isObj && rawCell.align ? rawCell.align : "left";
+
+              const baseCellPad = p.cellPadding ?? 1.5;
+              const padTPx = (isObj && rawCell.paddingTop !== undefined ? rawCell.paddingTop : p.paddingTop ?? baseCellPad) * MM_TO_PX;
+              const padRPx = (isObj && rawCell.paddingRight !== undefined ? rawCell.paddingRight : p.paddingRight ?? baseCellPad) * MM_TO_PX;
+              const padBPx = (isObj && rawCell.paddingBottom !== undefined ? rawCell.paddingBottom : p.paddingBottom ?? baseCellPad) * MM_TO_PX;
+              const padLPx = (isObj && rawCell.paddingLeft !== undefined ? rawCell.paddingLeft : p.paddingLeft ?? baseCellPad) * MM_TO_PX;
+
+              const cellFs = isObj && rawCell.fontSize ? rawCell.fontSize : p.fontSize || 10;
+              const cellFf = (isObj && rawCell.fontFamily) || p.fontFamily || "Inter, sans-serif";
+              const cellBold = (isObj && rawCell.fontWeight ? rawCell.fontWeight : p.fontWeight) === "bold";
+              const cellItalic = (isObj && rawCell.fontStyle ? rawCell.fontStyle : p.fontStyle) === "italic";
+              const cellStyleAttr =
+                cellBold && cellItalic ? "bold italic" : cellBold ? "bold" : cellItalic ? "italic" : "normal";
+              const cellDeco = (isObj && rawCell.textDecoration) || p.textDecoration || "";
+              const cellColor = (isObj && rawCell.color) || p.color || "#1e293b";
 
               const showVertDivider =
                 gridHasStroke &&
@@ -486,7 +581,7 @@ function CanvasTableItem({
 
               return (
                 <Group key={`td-${rowIdx}-${colIdx}`} x={cellX}>
-                  {/* Cell Background */}
+                  {/* Cell Background (transparent unless explicitly set) */}
                   {cellBg && (
                     <Rect
                       x={0}
@@ -499,25 +594,25 @@ function CanvasTableItem({
 
                   {/* Cell Content */}
                   {cellType === "image" ? (
-                    <KonvaText
-                      text="[Image]"
-                      x={4}
-                      y={Math.max(2, (cellH - 12) / 2)}
-                      width={cellW - 8}
-                      fontSize={10}
-                      fill="#3b82f6"
+                    <KonvaTableCellImage
+                      url={(isObj && (rawCell.imageUrl || rawCell.url)) || ""}
+                      x={padLPx}
+                      y={padTPx}
+                      width={Math.max(4, cellW - padLPx - padRPx)}
+                      height={Math.max(4, cellH - padTPx - padBPx)}
                       align={cellAlign}
-                      ellipsis
                     />
                   ) : (
                     <KonvaText
                       text={cellContent || " "}
-                      x={4}
-                      y={Math.max(2, (cellH - ((isObj && rawCell.fontSize ? rawCell.fontSize : p.fontSize || 10) * 1.2)) / 2)}
-                      width={cellW - 8}
-                      fontSize={isObj && rawCell.fontSize ? rawCell.fontSize : p.fontSize || 10}
-                      fontStyle={isObj && rawCell.fontWeight === "bold" ? "bold" : "normal"}
-                      fill={isObj && rawCell.color ? rawCell.color : "#1e293b"}
+                      x={padLPx}
+                      y={Math.max(padTPx, padTPx + (Math.max(0, cellH - padTPx - padBPx) - cellFs * 1.2) / 2)}
+                      width={Math.max(4, cellW - padLPx - padRPx)}
+                      fontSize={cellFs}
+                      fontFamily={cellFf}
+                      fontStyle={cellStyleAttr}
+                      textDecoration={cellDeco !== "none" ? cellDeco : ""}
+                      fill={cellColor}
                       align={cellAlign}
                       ellipsis
                       wrap="none"
@@ -636,6 +731,137 @@ function CanvasComponentItem({
       },
     });
   };
+
+  if (component.type === "card") {
+    const p = component.properties || {};
+    const children: TemplateComponentData[] = Array.isArray(p.children) ? p.children : [];
+    const showBorder = p.showBorder !== false && p.borderStyle !== "none";
+    const hasBorder = showBorder && (p.borderWidth ?? 0.5) > 0;
+    const borderDash = p.borderStyle === "dashed" ? [5, 5] : p.borderStyle === "dotted" ? [2, 3] : undefined;
+    const headerText = p.headerText || "";
+    const headerH = headerText ? 7 * MM_TO_PX : 0;
+    const padT = (p.paddingTop ?? p.padding ?? 0) * MM_TO_PX;
+    const padR = (p.paddingRight ?? p.padding ?? 0) * MM_TO_PX;
+    const padB = (p.paddingBottom ?? p.padding ?? 0) * MM_TO_PX;
+    const padL = (p.paddingLeft ?? p.padding ?? 0) * MM_TO_PX;
+    const innerW = Math.max(4, width - padL - padR);
+    const innerH = Math.max(4, height - headerH - padT - padB);
+
+    return (
+      <Group
+        id={isGroupChild ? undefined : component.id}
+        x={x}
+        y={y}
+        draggable={!isGroupChild}
+        listening={!isGroupChild}
+        onClick={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
+        onTap={(e) => {
+          if (!isGroupChild) onSelect(e);
+        }}
+        onDblClick={() => {
+          if (!isGroupChild && onDoubleClick) onDoubleClick();
+        }}
+        onDragEnd={handleDragEnd}
+      >
+        <Rect
+          ref={shapeRef}
+          width={width}
+          height={height}
+          fill={p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : "transparent"}
+          stroke={hasBorder ? p.borderColor || "#cbd5e1" : isSelected ? "#2563eb" : undefined}
+          strokeWidth={hasBorder ? Math.max(0.8, (p.borderWidth ?? 0.5) * MM_TO_PX * 0.5) : isSelected ? 1 : 0}
+          dash={borderDash}
+          cornerRadius={(p.borderRadius ?? 2) * MM_TO_PX * 0.5}
+        />
+        {p.accentColor && (
+          <Rect
+            x={0}
+            y={0}
+            width={Math.max(3, 1.4 * MM_TO_PX)}
+            height={height}
+            fill={p.accentColor}
+            cornerRadius={[(p.borderRadius ?? 2) * MM_TO_PX * 0.5, 0, 0, (p.borderRadius ?? 2) * MM_TO_PX * 0.5]}
+            listening={false}
+          />
+        )}
+        {headerText && (
+          <Group listening={false}>
+            <Rect
+              x={0}
+              y={0}
+              width={width}
+              height={headerH}
+              fill={p.headerBg || "#1e293b"}
+              cornerRadius={[(p.borderRadius ?? 2) * MM_TO_PX * 0.5, (p.borderRadius ?? 2) * MM_TO_PX * 0.5, 0, 0]}
+            />
+            <KonvaText
+              x={3 * MM_TO_PX}
+              y={Math.max(2, (headerH - (p.headerFontSize || 10) * 1.2) / 2)}
+              width={Math.max(20, width - 6 * MM_TO_PX)}
+              text={headerText}
+              fontSize={p.headerFontSize || 10}
+              fontStyle="bold"
+              fontFamily={p.defaultFontFamily || "Inter, sans-serif"}
+              fill={p.headerColor || "#ffffff"}
+              ellipsis
+            />
+          </Group>
+        )}
+        {children.length === 0 && !headerText && (
+          <KonvaText
+            x={padL}
+            y={padT}
+            width={innerW}
+            height={innerH}
+            text="Blank Card Box — Double-click to edit"
+            fontSize={10}
+            fontFamily="Inter, sans-serif"
+            fill="#94a3b8"
+            align="center"
+            verticalAlign="middle"
+            listening={false}
+          />
+        )}
+        <Group
+          x={padL}
+          y={headerH + padT}
+          clipX={0}
+          clipY={0}
+          clipWidth={innerW}
+          clipHeight={innerH}
+        >
+          {[...children]
+            .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
+            .map((child, idx) => {
+              const inherit = child.properties?.inheritParentStyle !== false;
+              const resolvedChild: TemplateComponentData = inherit
+                ? {
+                    ...child,
+                    properties: {
+                      ...child.properties,
+                      color: p.defaultColor || child.properties?.color || "#0f172a",
+                      fontSize: p.defaultFontSize || child.properties?.fontSize || 10,
+                      fontFamily: p.defaultFontFamily || child.properties?.fontFamily || "Inter, sans-serif",
+                    },
+                  }
+                : child;
+              return (
+                <CanvasComponentItem
+                  key={child.id || `card-c-${idx}`}
+                  component={resolvedChild}
+                  isSelected={false}
+                  isGroupChild={true}
+                  onSelect={() => {}}
+                  onChange={() => {}}
+                />
+              );
+            })}
+        </Group>
+      </Group>
+    );
+  }
 
   if (component.type === "group") {
     const children: TemplateComponentData[] = Array.isArray(component.properties?.children)
@@ -759,10 +985,17 @@ function CanvasComponentItem({
   }
 
   if (component.type === "rectangle") {
-    const showBorder = component.properties?.showBorder !== false && component.properties?.borderStyle !== "none";
-    const borderStyle = component.properties?.borderStyle || "solid";
+    const p = component.properties || {};
+    const showBorder = p.showBorder !== false && p.borderStyle !== "none";
+    const borderStyle = p.borderStyle || "solid";
     const rectDash = borderStyle === "dashed" ? [5, 5] : borderStyle === "dotted" ? [2, 3] : undefined;
-    const hasBorder = showBorder && (component.properties?.borderWidth ?? 1) > 0;
+    const hasBorder = showBorder && (p.borderWidth ?? 1) > 0;
+    const padT = (p.paddingTop ?? 1.5) * MM_TO_PX;
+    const padR = (p.paddingRight ?? 1.5) * MM_TO_PX;
+    const padB = (p.paddingBottom ?? 1.5) * MM_TO_PX;
+    const padL = (p.paddingLeft ?? 1.5) * MM_TO_PX;
+    const rectStyleAttr = `${p.fontWeight === "bold" ? "bold " : ""}${p.fontStyle === "italic" ? "italic" : ""}`.trim() || "normal";
+
     return (
       <Group
         id={isGroupChild ? undefined : component.id}
@@ -782,22 +1015,25 @@ function CanvasComponentItem({
           ref={shapeRef}
           width={width}
           height={height}
-          fill={component.properties?.backgroundColor || "transparent"}
-          stroke={hasBorder ? (component.properties?.borderColor || "#cbd5e1") : undefined}
-          strokeWidth={hasBorder ? (component.properties?.borderWidth ?? 1) : 0}
-          cornerRadius={component.properties?.borderRadius ?? 0}
+          fill={p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : "transparent"}
+          stroke={hasBorder ? (p.borderColor || "#cbd5e1") : undefined}
+          strokeWidth={hasBorder ? (p.borderWidth ?? 1) : 0}
+          cornerRadius={p.borderRadius ?? 0}
           dash={rectDash}
         />
-        {component.properties?.content && (
+        {p.content && (
           <KonvaText
-            x={6}
-            y={6}
-            width={Math.max(10, width - 12)}
-            height={Math.max(10, height - 12)}
-            text={component.properties.content}
-            fontSize={component.properties?.fontSize || 12}
-            fill={component.properties?.color || "#0f172a"}
-            fontFamily={component.properties?.fontFamily || "Inter, sans-serif"}
+            x={padL}
+            y={padT}
+            width={Math.max(10, width - padL - padR)}
+            height={Math.max(10, height - padT - padB)}
+            text={p.content}
+            fontSize={p.fontSize || 12}
+            fontStyle={rectStyleAttr}
+            textDecoration={p.textDecoration && p.textDecoration !== "none" ? p.textDecoration : ""}
+            align={p.align || "left"}
+            fill={p.color || "#0f172a"}
+            fontFamily={p.fontFamily || "Inter, sans-serif"}
             lineHeight={1.3}
           />
         )}
@@ -806,11 +1042,18 @@ function CanvasComponentItem({
   }
 
   if (component.type === "circle") {
+    const p = component.properties || {};
     const radius = Math.min(width, height) / 2;
-    const showBorder = component.properties?.showBorder !== false && component.properties?.borderStyle !== "none";
-    const hasBorder = showBorder && (component.properties?.borderWidth ?? 1) > 0;
-    const borderStyle = component.properties?.borderStyle || "solid";
+    const showBorder = p.showBorder !== false && p.borderStyle !== "none";
+    const hasBorder = showBorder && (p.borderWidth ?? 1) > 0;
+    const borderStyle = p.borderStyle || "solid";
     const dash = borderStyle === "dashed" ? [5, 5] : borderStyle === "dotted" ? [2, 3] : undefined;
+    const padT = (p.paddingTop ?? 1) * MM_TO_PX;
+    const padR = (p.paddingRight ?? 1) * MM_TO_PX;
+    const padB = (p.paddingBottom ?? 1) * MM_TO_PX;
+    const padL = (p.paddingLeft ?? 1) * MM_TO_PX;
+    const circStyleAttr = `${p.fontWeight === "bold" ? "bold " : ""}${p.fontStyle === "italic" ? "italic" : ""}`.trim() || "normal";
+
     return (
       <Group
         id={isGroupChild ? undefined : component.id}
@@ -831,21 +1074,24 @@ function CanvasComponentItem({
           width={width}
           height={height}
           cornerRadius={radius}
-          fill={component.properties?.backgroundColor || "#f1f5f9"}
-          stroke={hasBorder ? (component.properties?.borderColor || "#94a3b8") : undefined}
-          strokeWidth={hasBorder ? (component.properties?.borderWidth ?? 1) : 0}
+          fill={p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : "transparent"}
+          stroke={hasBorder ? (p.borderColor || "#94a3b8") : undefined}
+          strokeWidth={hasBorder ? (p.borderWidth ?? 1) : 0}
           dash={dash}
         />
-        {component.properties?.content && (
+        {p.content && (
           <KonvaText
-            x={4}
-            y={4}
-            width={Math.max(10, width - 8)}
-            height={Math.max(10, height - 8)}
-            text={component.properties.content}
-            fontSize={component.properties?.fontSize || 10}
-            fill={component.properties?.color || "#0f172a"}
-            align="center"
+            x={padL}
+            y={padT}
+            width={Math.max(10, width - padL - padR)}
+            height={Math.max(10, height - padT - padB)}
+            text={p.content}
+            fontSize={p.fontSize || 10}
+            fontFamily={p.fontFamily || "Inter, sans-serif"}
+            fontStyle={circStyleAttr}
+            textDecoration={p.textDecoration && p.textDecoration !== "none" ? p.textDecoration : ""}
+            fill={p.color || "#0f172a"}
+            align={p.align || "center"}
             verticalAlign="middle"
           />
         )}
@@ -866,12 +1112,18 @@ function CanvasComponentItem({
   }
 
   if (component.type === "checkbox") {
-    const isChecked = component.properties?.checked === true;
-    const isCircle = component.properties?.boxStyle === "circle";
+    const p = component.properties || {};
+    const isChecked = p.checked === true;
+    const isCircle = p.boxStyle === "circle";
     const boxSizePx = Math.min(18, Math.max(12, height * 0.7));
-    const label = component.properties?.label || "Checkbox";
-    const color = component.properties?.color || "#0f172a";
-    const fontSize = component.properties?.fontSize || 12;
+    const label = p.label || "Checkbox";
+    const color = p.color || "#0f172a";
+    const fontSize = p.fontSize || 12;
+    const padT = (p.paddingTop ?? 0) * MM_TO_PX;
+    const padL = (p.paddingLeft ?? 0) * MM_TO_PX;
+    const padR = (p.paddingRight ?? 0) * MM_TO_PX;
+    const bg = p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : "transparent";
+    const cbStyleAttr = `${p.fontWeight === "bold" ? "bold " : ""}${p.fontStyle === "italic" ? "italic" : ""}`.trim() || "normal";
 
     return (
       <Group
@@ -888,10 +1140,11 @@ function CanvasComponentItem({
         }}
         onDragEnd={handleDragEnd}
       >
+        <Rect width={width} height={height} fill={bg} />
         <Rect
           ref={shapeRef}
-          x={0}
-          y={(height - boxSizePx) / 2}
+          x={padL}
+          y={padT + Math.max(0, (height - padT - boxSizePx) / 2)}
           width={boxSizePx}
           height={boxSizePx}
           cornerRadius={isCircle ? boxSizePx / 2 : 2}
@@ -901,8 +1154,8 @@ function CanvasComponentItem({
         />
         {isChecked && (
           <KonvaText
-            x={isCircle ? 3 : 2}
-            y={(height - boxSizePx) / 2 + 1}
+            x={padL + (isCircle ? 3 : 2)}
+            y={padT + Math.max(0, (height - padT - boxSizePx) / 2) + 1}
             text={isCircle ? "●" : "✓"}
             fontSize={boxSizePx * 0.75}
             fontStyle="bold"
@@ -910,13 +1163,15 @@ function CanvasComponentItem({
           />
         )}
         <KonvaText
-          x={boxSizePx + 6}
-          y={(height - fontSize * 1.2) / 2}
+          x={padL + boxSizePx + 6}
+          y={padT + Math.max(0, (height - padT - fontSize * 1.2) / 2)}
           text={label}
-          width={width - boxSizePx - 6}
+          width={Math.max(10, width - padL - padR - boxSizePx - 6)}
           fontSize={fontSize}
+          fontStyle={cbStyleAttr}
+          textDecoration={p.textDecoration && p.textDecoration !== "none" ? p.textDecoration : ""}
           fill={color}
-          fontFamily={component.properties?.fontFamily || "Inter, sans-serif"}
+          fontFamily={p.fontFamily || "Inter, sans-serif"}
           ellipsis
         />
       </Group>
@@ -924,14 +1179,19 @@ function CanvasComponentItem({
   }
 
   if (component.type === "ruled-lines") {
-    const title = component.properties?.title || "";
-    const lineCount = component.properties?.lineCount || 4;
-    const lineSpacingPx = (component.properties?.lineSpacing || 6) * MM_TO_PX;
-    const lineColor = component.properties?.lineColor || "#64748b";
-    const lineStyle = component.properties?.lineStyle || "dotted";
-    const titleFontSize = component.properties?.titleFontSize || 12;
+    const p = component.properties || {};
+    const title = p.title || "";
+    const lineCount = p.lineCount || 4;
+    const lineSpacingPx = (p.lineSpacing || 6) * MM_TO_PX;
+    const lineColor = p.lineColor || "#64748b";
+    const lineStyle = p.lineStyle || "dotted";
+    const titleFontSize = p.titleFontSize || p.fontSize || 12;
     const dash = lineStyle === "dashed" ? [5, 5] : lineStyle === "dotted" ? [2, 3] : undefined;
     const titleHeightPx = title ? titleFontSize * 1.5 : 0;
+    const padT = (p.paddingTop ?? 0) * MM_TO_PX;
+    const padL = (p.paddingLeft ?? 0) * MM_TO_PX;
+    const padR = (p.paddingRight ?? 0) * MM_TO_PX;
+    const bg = p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : "transparent";
 
     return (
       <Group
@@ -952,36 +1212,40 @@ function CanvasComponentItem({
           ref={shapeRef}
           width={width}
           height={height}
-          fill="transparent"
+          fill={bg}
         />
         {title && (
           <KonvaText
+            x={padL}
+            y={padT}
+            width={Math.max(10, width - padL - padR)}
             text={title}
             fontSize={titleFontSize}
-            fontStyle="bold"
-            fill="#0f172a"
-            fontFamily="Inter, sans-serif"
+            fontStyle={`${p.fontWeight === "bold" || !p.fontWeight ? "bold " : ""}${p.fontStyle === "italic" ? "italic" : ""}`.trim()}
+            textDecoration={p.textDecoration && p.textDecoration !== "none" ? p.textDecoration : ""}
+            fill={p.color || "#0f172a"}
+            fontFamily={p.fontFamily || "Inter, sans-serif"}
           />
         )}
         {Array.from({ length: lineCount }).map((_, i) => {
-          const lineY = titleHeightPx + (i + 1) * lineSpacingPx;
+          const lineY = padT + titleHeightPx + (i + 1) * lineSpacingPx;
           if (lineY > height) return null;
           return (
             <KonvaLine
               key={`rl-${i}`}
-              points={[0, lineY, width, lineY]}
+              points={[padL, lineY, Math.max(padL, width - padR), lineY]}
               stroke={lineColor}
               strokeWidth={0.8}
               dash={dash}
             />
           );
         })}
-        {component.properties?.content && (
+        {p.content && (
           <KonvaText
-            x={2}
-            y={titleHeightPx + 2}
-            text={component.properties.content}
-            width={width - 4}
+            x={padL + 2}
+            y={padT + titleHeightPx + 2}
+            text={p.content}
+            width={Math.max(10, width - padL - padR - 4)}
             fontSize={12}
             fontFamily="'Kalam', cursive, sans-serif"
             fill="#083d8d"
@@ -992,15 +1256,17 @@ function CanvasComponentItem({
     );
   }
 
-  // Default: text (supports multi-color & multi-size richRuns!)
+  // Default: text (supports multi-color & multi-size richRuns, transparent or custom background)
+  const tp = component.properties || {};
   const hasRichRuns =
-    Array.isArray(component.properties?.richRuns) &&
-    component.properties.richRuns.length > 0 &&
+    Array.isArray(tp.richRuns) &&
+    tp.richRuns.length > 0 &&
     !component.dataBinding?.isDynamic;
 
   const displayText = component.dataBinding?.isDynamic
     ? `{{ ${component.dataBinding.field || "dynamic_field"} }}`
-    : component.properties?.content || "Text";
+    : tp.content || "Text";
+  const textStyleAttr = `${tp.fontWeight === "bold" ? "bold " : ""}${tp.fontStyle === "italic" ? "italic" : ""}`.trim() || "normal";
 
   return (
     <Group
@@ -1020,25 +1286,25 @@ function CanvasComponentItem({
       }}
       onDragEnd={handleDragEnd}
     >
-      {/* Transparent hit area so clicking anywhere inside the text box works easily */}
+      {/* Hit area (transparent unless explicit backgroundColor chosen) */}
       <Rect
         width={width}
         height={height}
-        fill="transparent"
+        fill={tp.backgroundColor && tp.backgroundColor !== "transparent" ? tp.backgroundColor : "transparent"}
       />
       {hasRichRuns ? (
         <RichTextKonva
-          runs={component.properties.richRuns!}
+          runs={tp.richRuns!}
           width={width}
           height={height}
-          align={component.properties?.align || "left"}
-          lineHeightMultiplier={component.properties?.lineHeight || 1.3}
+          align={tp.align || "left"}
+          lineHeightMultiplier={tp.lineHeight || 1.3}
           defaults={{
-            fontSize: component.properties?.fontSize || 14,
-            fontFamily: component.properties?.fontFamily || "Inter, sans-serif",
-            fontWeight: component.properties?.fontWeight === "bold" ? "bold" : "normal",
-            fontStyle: component.properties?.fontStyle === "italic" ? "italic" : "normal",
-            color: component.properties?.color || "#1e293b",
+            fontSize: tp.fontSize || 14,
+            fontFamily: tp.fontFamily || "Inter, sans-serif",
+            fontWeight: tp.fontWeight === "bold" ? "bold" : "normal",
+            fontStyle: tp.fontStyle === "italic" ? "italic" : "normal",
+            color: tp.color || "#1e293b",
           }}
         />
       ) : (
@@ -1046,12 +1312,13 @@ function CanvasComponentItem({
           ref={shapeRef}
           text={displayText}
           width={width}
-          fontSize={component.properties?.fontSize || 14}
-          fontFamily={component.properties?.fontFamily || "Inter, sans-serif"}
-          fontStyle={component.properties?.fontWeight === "bold" ? "bold" : "normal"}
-          fill={component.properties?.color || "#1e293b"}
-          align={component.properties?.align || "left"}
-          lineHeight={1.3}
+          fontSize={tp.fontSize || 14}
+          fontFamily={tp.fontFamily || "Inter, sans-serif"}
+          fontStyle={textStyleAttr}
+          textDecoration={tp.textDecoration && tp.textDecoration !== "none" ? tp.textDecoration : ""}
+          fill={tp.color || "#1e293b"}
+          align={tp.align || "left"}
+          lineHeight={tp.lineHeight || 1.3}
         />
       )}
       {component.properties?.hasDottedLine && (
@@ -1110,7 +1377,7 @@ function scaleChildrenRecursively(
         height: Math.max(1, Math.round((child.dimensions.height * scaleY) * 10) / 10),
       },
     };
-    if (nextChild.type === "group" && Array.isArray(nextChild.properties?.children)) {
+    if ((nextChild.type === "group" || nextChild.type === "card") && Array.isArray(nextChild.properties?.children)) {
       nextChild.properties = {
         ...nextChild.properties,
         children: scaleChildrenRecursively(nextChild.properties.children, scaleX, scaleY),
@@ -1134,7 +1401,10 @@ export default function KonvaStage() {
     duplicateComponent,
     groupSelectedComponents,
     ungroupComponent,
-    setIsTextFormatterOpen,
+    inlineEditingTextId,
+    setInlineEditingTextId,
+    setActiveCaretStyle,
+    setIsCardBoxModalOpen,
     undo,
     redo,
     zoom,
@@ -1144,6 +1414,8 @@ export default function KonvaStage() {
 
   const trRef = useRef<any>(null);
   const stageRef = useRef<any>(null);
+  const inlineEditorRef = useRef<HTMLDivElement>(null);
+  const savedRangeRef = useRef<Range | null>(null);
   const [selectionBox, setSelectionBox] = useState<{
     visible: boolean;
     x1: number;
@@ -1162,6 +1434,152 @@ export default function KonvaStage() {
   const canvasWidthPx = currentPage.width * MM_TO_PX;
   const canvasHeightPx = currentPage.height * MM_TO_PX;
   const selectedComp = currentPage.components.find((c: TemplateComponentData) => c.id === selectedComponentId);
+  const inlineComp = inlineEditingTextId
+    ? currentPage.components.find((c: TemplateComponentData) => c.id === inlineEditingTextId && c.type === "text")
+    : undefined;
+
+  const getInlineDefaults = (comp: TemplateComponentData): RunStyleState => {
+    const p = comp.properties || {};
+    return {
+      color: p.color || "#1e293b",
+      fontSize: p.fontSize || 14,
+      fontWeight: p.fontWeight === "bold" ? "bold" : "normal",
+      fontStyle: p.fontStyle === "italic" ? "italic" : "normal",
+      textDecoration: (p.textDecoration as any) || "none",
+      fontFamily: p.fontFamily || "Inter, sans-serif",
+    };
+  };
+
+  const commitInlineEditor = () => {
+    const el = inlineEditorRef.current;
+    if (!inlineComp || !el) return;
+    const defaults = getInlineDefaults(inlineComp);
+    const runs = serializeDomToRuns(el, defaults);
+    const plainContent = runs.map((r) => r.text).join("");
+    const prevContent = inlineComp.properties?.content || "";
+    const prevRuns = JSON.stringify(inlineComp.properties?.richRuns || []);
+    const nextRuns = JSON.stringify(runs);
+    if (plainContent !== prevContent || prevRuns !== nextRuns) {
+      updateComponent(inlineComp.id, {
+        properties: {
+          ...inlineComp.properties,
+          content: plainContent,
+          richRuns: runs,
+        },
+      });
+    }
+  };
+
+  // Populate & bridge inline contentEditable when editing a text element directly on canvas
+  useEffect(() => {
+    if (!inlineComp) {
+      registerInlineRichBridge(null);
+      return;
+    }
+
+    const defaults = getInlineDefaults(inlineComp);
+    const timer = setTimeout(() => {
+      const el = inlineEditorRef.current;
+      if (!el) return;
+      const p = inlineComp.properties || {};
+      const runs: RichTextRun[] =
+        Array.isArray(p.richRuns) && p.richRuns.length > 0
+          ? p.richRuns
+          : [
+              {
+                text: p.content || "",
+                color: defaults.color,
+                fontSize: defaults.fontSize,
+                fontWeight: defaults.fontWeight,
+                fontStyle: defaults.fontStyle,
+                textDecoration: defaults.textDecoration,
+                fontFamily: defaults.fontFamily,
+              },
+            ];
+      el.innerHTML = runsToEditableHtml(runs);
+      el.focus();
+
+      const sel = window.getSelection();
+      if (sel) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        savedRangeRef.current = range.cloneRange();
+      }
+      setActiveCaretStyle(defaults);
+    }, 10);
+
+    registerInlineRichBridge({
+      saveSelection: () => {
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || !inlineEditorRef.current) return;
+        const r = sel.getRangeAt(0);
+        if (inlineEditorRef.current.contains(r.commonAncestorContainer)) {
+          savedRangeRef.current = r.cloneRange();
+        }
+      },
+      applyStylePatch: (patch) => {
+        const el = inlineEditorRef.current;
+        if (!el) return;
+        const nextRange = applyStylePatchToEditorSelection(
+          el,
+          savedRangeRef.current,
+          defaults,
+          patch
+        );
+        if (nextRange) savedRangeRef.current = nextRange;
+        setActiveCaretStyle({ ...defaults, ...patch });
+        const runs = serializeDomToRuns(el, defaults);
+        updateComponent(inlineComp.id, {
+          properties: {
+            ...inlineComp.properties,
+            content: runs.map((r) => r.text).join(""),
+            richRuns: runs,
+          },
+        });
+      },
+      insertToken: (tokenKey) => {
+        const el = inlineEditorRef.current;
+        if (!el) return;
+        const nextRange = insertTokenIntoRichEditor(
+          el,
+          savedRangeRef.current,
+          tokenKey,
+          defaults
+        );
+        if (nextRange) savedRangeRef.current = nextRange;
+        const runs = serializeDomToRuns(el, defaults);
+        updateComponent(inlineComp.id, {
+          properties: {
+            ...inlineComp.properties,
+            content: runs.map((r) => r.text).join(""),
+            richRuns: runs,
+          },
+        });
+      },
+      resetFormatting: () => {
+        const el = inlineEditorRef.current;
+        if (!el) return;
+        const plain = el.innerText;
+        el.innerHTML = runsToEditableHtml([{ text: plain, ...defaults }]);
+        updateComponent(inlineComp.id, {
+          properties: {
+            ...inlineComp.properties,
+            content: plain,
+            richRuns: undefined,
+          },
+        });
+      },
+      commit: commitInlineEditor,
+    });
+
+    return () => {
+      clearTimeout(timer);
+      registerInlineRichBridge(null);
+    };
+  }, [inlineComp?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sync Transformer with all selected nodes
   useEffect(() => {
@@ -1169,20 +1587,43 @@ export default function KonvaStage() {
     const stage = trRef.current.getStage();
     if (!stage) return;
 
-    const activeIds =
-      selectedComponentIds.length > 0
-        ? selectedComponentIds
-        : selectedComponentId
-        ? [selectedComponentId]
-        : [];
+    const activeIds = inlineEditingTextId
+      ? []
+      : selectedComponentIds.length > 0
+      ? selectedComponentIds
+      : selectedComponentId
+      ? [selectedComponentId]
+      : [];
 
     const nodes = activeIds
       .map((id) => stage.findOne(`#${id}`))
       .filter(Boolean);
 
     trRef.current.nodes(nodes);
+    if (typeof trRef.current.forceUpdate === "function") {
+      trRef.current.forceUpdate();
+    }
     trRef.current.getLayer()?.batchDraw();
-  }, [selectedComponentId, selectedComponentIds, currentPage.components]);
+  }, [selectedComponentId, selectedComponentIds, currentPage.components, inlineEditingTextId]);
+
+  // Synchronize explicit Konva canvas stacking order with component zIndex
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const ordered = [...(currentPage.components || [])].sort(
+      (a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)
+    );
+    ordered.forEach((comp) => {
+      const node = stage.findOne(`#${comp.id}`);
+      if (node && typeof node.moveToTop === "function") {
+        node.moveToTop();
+      }
+    });
+    if (trRef.current && typeof trRef.current.moveToTop === "function") {
+      trRef.current.moveToTop();
+    }
+    stage.batchDraw();
+  }, [currentPage.components]);
 
   // Keyboard shortcuts handler
   useEffect(() => {
@@ -1259,6 +1700,11 @@ export default function KonvaStage() {
     const isEmptyBackground =
       e.target === e.target.getStage() || e.target.hasName("page-background");
     if (!isEmptyBackground) return;
+
+    if (inlineEditingTextId) {
+      commitInlineEditor();
+      setInlineEditingTextId(null);
+    }
 
     const stage = e.target.getStage();
     const pos = stage?.getPointerPosition();
@@ -1363,7 +1809,7 @@ export default function KonvaStage() {
         },
       };
 
-      if (comp.type === "group" && Array.isArray(comp.properties?.children)) {
+      if ((comp.type === "group" || comp.type === "card") && Array.isArray(comp.properties?.children)) {
         updates.properties = {
           ...comp.properties,
           children: scaleChildrenRecursively(comp.properties.children, actualScaleX, actualScaleY),
@@ -1405,6 +1851,45 @@ export default function KonvaStage() {
               fill={currentPage.background || "#ffffff"}
             />
 
+            {/* Optional Printable Outer Page Border */}
+            {Boolean((currentPage.metadata as any)?.pageBorder?.enabled) && (() => {
+              const pb = (currentPage.metadata as any).pageBorder;
+              const insetPx = (pb.inset ?? 6) * MM_TO_PX;
+              return (
+                <Rect
+                  x={insetPx}
+                  y={insetPx}
+                  width={Math.max(10, canvasWidthPx - insetPx * 2)}
+                  height={Math.max(10, canvasHeightPx - insetPx * 2)}
+                  stroke={pb.color || "#334155"}
+                  strokeWidth={Math.max(0.8, (pb.width ?? 0.5) * MM_TO_PX * 0.5)}
+                  dash={pb.style === "dashed" ? [6, 4] : undefined}
+                  listening={false}
+                />
+              );
+            })()}
+
+            {/* Optional Safe Margin Guide Overlay */}
+            {(currentPage.metadata as any)?.showMarginGuides !== false && (() => {
+              const marginMm = typeof (currentPage.metadata as any)?.marginTop === "number"
+                ? (currentPage.metadata as any).marginTop
+                : 10;
+              if (marginMm <= 0) return null;
+              const mPx = marginMm * MM_TO_PX;
+              return (
+                <Rect
+                  x={mPx}
+                  y={mPx}
+                  width={Math.max(10, canvasWidthPx - mPx * 2)}
+                  height={Math.max(10, canvasHeightPx - mPx * 2)}
+                  stroke="#93c5fd"
+                  strokeWidth={0.8}
+                  dash={[4, 4]}
+                  listening={false}
+                />
+              );
+            })()}
+
             {/* Grid Pattern (if enabled) */}
             {gridSnap && (
               <Group listening={false}>
@@ -1430,6 +1915,7 @@ export default function KonvaStage() {
             {/* Render Page Components */}
             {[...currentPage.components]
               .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
+              .filter((comp: TemplateComponentData) => comp.id !== inlineEditingTextId)
               .map((comp: TemplateComponentData) => (
                 <CanvasComponentItem
                   key={comp.id}
@@ -1438,6 +1924,10 @@ export default function KonvaStage() {
                     comp.id === selectedComponentId || selectedComponentIds.includes(comp.id)
                   }
                   onSelect={(e) => {
+                    if (inlineEditingTextId && inlineEditingTextId !== comp.id) {
+                      commitInlineEditor();
+                      setInlineEditingTextId(null);
+                    }
                     const isMulti = Boolean(e?.evt?.shiftKey || e?.evt?.ctrlKey || e?.evt?.metaKey);
                     if (isMulti) {
                       toggleSelectComponent(comp.id);
@@ -1446,9 +1936,14 @@ export default function KonvaStage() {
                     }
                   }}
                   onDoubleClick={() => {
-                    if (comp.type === "text") {
-                      selectComponent(comp.id);
-                      setIsTextFormatterOpen(true);
+                    if (comp.type === "card") {
+                      selectComponent(comp.id, true);
+                      setIsCardBoxModalOpen(true);
+                    } else if (comp.type === "text" && !comp.dataBinding?.isDynamic) {
+                      selectComponent(comp.id, false);
+                      setInlineEditingTextId(comp.id);
+                    } else {
+                      selectComponent(comp.id, true);
                     }
                   }}
                   onChange={(updates) => updateComponent(comp.id, updates)}
@@ -1497,6 +1992,107 @@ export default function KonvaStage() {
             />
           </Layer>
         </Stage>
+
+        {/* Inline MS Word-style ContentEditable Overlay (Zero Modals!) */}
+        {inlineComp && (
+          <div
+            style={{
+              position: "absolute",
+              left: `${inlineComp.position.x * MM_TO_PX * zoom}px`,
+              top: `${inlineComp.position.y * MM_TO_PX * zoom}px`,
+              width: `${inlineComp.dimensions.width * MM_TO_PX}px`,
+              minHeight: `${inlineComp.dimensions.height * MM_TO_PX}px`,
+              transform: `scale(${zoom})`,
+              transformOrigin: "top left",
+              zIndex: 40,
+            }}
+          >
+            <div
+              ref={inlineEditorRef}
+              contentEditable
+              suppressContentEditableWarning
+              onMouseDown={(e) => e.stopPropagation()}
+              onMouseUp={() => {
+                const sel = window.getSelection();
+                if (!sel || sel.rangeCount === 0 || !inlineEditorRef.current) return;
+                const range = sel.getRangeAt(0);
+                if (inlineEditorRef.current.contains(range.commonAncestorContainer)) {
+                  savedRangeRef.current = range.cloneRange();
+                }
+                let node: Node | null = sel.anchorNode;
+                if (node && node.nodeType === Node.TEXT_NODE) node = node.parentElement;
+                if (node instanceof HTMLElement && inlineEditorRef.current.contains(node)) {
+                  const cs = window.getComputedStyle(node);
+                  setActiveCaretStyle({
+                    color: rgbToHex(cs.color),
+                    fontSize: Math.round(parseFloat(cs.fontSize) || 14),
+                    fontWeight:
+                      cs.fontWeight === "bold" || parseInt(cs.fontWeight, 10) >= 600
+                        ? "bold"
+                        : "normal",
+                    fontStyle: cs.fontStyle === "italic" ? "italic" : "normal",
+                    textDecoration: cs.textDecorationLine.includes("underline")
+                      ? "underline"
+                      : "none",
+                    fontFamily: cs.fontFamily,
+                  });
+                }
+              }}
+              onKeyUp={() => {
+                const sel = window.getSelection();
+                if (!sel || sel.rangeCount === 0 || !inlineEditorRef.current) return;
+                const range = sel.getRangeAt(0);
+                if (inlineEditorRef.current.contains(range.commonAncestorContainer)) {
+                  savedRangeRef.current = range.cloneRange();
+                }
+                let node: Node | null = sel.anchorNode;
+                if (node && node.nodeType === Node.TEXT_NODE) node = node.parentElement;
+                if (node instanceof HTMLElement && inlineEditorRef.current.contains(node)) {
+                  const cs = window.getComputedStyle(node);
+                  setActiveCaretStyle({
+                    color: rgbToHex(cs.color),
+                    fontSize: Math.round(parseFloat(cs.fontSize) || 14),
+                    fontWeight:
+                      cs.fontWeight === "bold" || parseInt(cs.fontWeight, 10) >= 600
+                        ? "bold"
+                        : "normal",
+                    fontStyle: cs.fontStyle === "italic" ? "italic" : "normal",
+                    textDecoration: cs.textDecorationLine.includes("underline")
+                      ? "underline"
+                      : "none",
+                    fontFamily: cs.fontFamily,
+                  });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  commitInlineEditor();
+                  setInlineEditingTextId(null);
+                }
+              }}
+              onBlur={() => {
+                const sel = window.getSelection();
+                if (sel && sel.rangeCount > 0 && inlineEditorRef.current) {
+                  const range = sel.getRangeAt(0);
+                  if (inlineEditorRef.current.contains(range.commonAncestorContainer)) {
+                    savedRangeRef.current = range.cloneRange();
+                  }
+                }
+              }}
+              className="w-full h-full outline-2 outline-primary bg-white/95 rounded-xs shadow-md select-text cursor-text"
+              style={{
+                textAlign: (inlineComp.properties?.align as any) || "left",
+                fontFamily: inlineComp.properties?.fontFamily || "Inter, sans-serif",
+                fontSize: `${inlineComp.properties?.fontSize || 14}px`,
+                color: inlineComp.properties?.color || "#1e293b",
+                lineHeight: inlineComp.properties?.lineHeight || 1.3,
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+              }}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import {
   getTemplateTokenBindings,
   syncTemplateTokenBindings,
 } from "@/lib/tokens/token-service";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 
 export async function POST(
   request: NextRequest,
@@ -115,6 +116,8 @@ export async function POST(
       entityId: templateId,
       metadata: { versionNumber: nextVersionNumber },
     });
+
+    invalidateCacheTags(CACHE_TAGS.TEMPLATES, CACHE_TAGS.TOKENS);
 
     return NextResponse.json({
       success: true,

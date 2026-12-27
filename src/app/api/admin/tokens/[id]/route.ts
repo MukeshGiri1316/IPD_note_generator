@@ -6,6 +6,7 @@ import {
   deleteDynamicToken,
   updateDynamicToken,
 } from "@/lib/tokens/token-service";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 
 export async function PUT(
   request: NextRequest,
@@ -26,6 +27,8 @@ export async function PUT(
       entityId: id,
       metadata: { key: token.key, sourceType: token.sourceType },
     });
+
+    invalidateCacheTags(CACHE_TAGS.TOKENS, CACHE_TAGS.TEMPLATES);
 
     return NextResponse.json({ success: true, token });
   } catch (error: any) {
@@ -52,6 +55,8 @@ export async function DELETE(
       entityId: id,
       metadata: result,
     });
+
+    invalidateCacheTags(CACHE_TAGS.TOKENS, CACHE_TAGS.TEMPLATES);
 
     return NextResponse.json({ success: true, ...result });
   } catch (error: any) {

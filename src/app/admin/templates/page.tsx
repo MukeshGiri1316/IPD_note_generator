@@ -3,7 +3,12 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import Navbar from "@/components/Navbar";
+import { useAdminTemplatesQuery } from "@/lib/queries/useAppQueries";
+import { SkeletonCard } from "@/components/ui/Skeleton";
+import { Loader } from "@/components/ui/Loader";
+import { StatusBar, useFeedback } from "@/components/ui/StatusFeedbackProvider";
 import { FiFileText, FiEdit3, FiCopy, FiTrash2, FiPlus } from "react-icons/fi";
 
 interface TemplateItem {
@@ -27,9 +32,10 @@ interface TemplateItem {
 
 export default function AdminTemplatesPage() {
   const router = useRouter();
-  const [templates, setTemplates] = useState<TemplateItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const feedback = useFeedback();
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
 
@@ -39,41 +45,31 @@ export default function AdminTemplatesPage() {
   const [newDesc, setNewDesc] = useState("");
   const [newCategory, setNewCategory] = useState("GENERAL");
   const [isCreating, setIsCreating] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const fetchTemplates = async () => {
-    try {
-      setLoading(true);
-      setErrorMsg(null);
-      const params = new URLSearchParams();
-      if (search) params.append("search", search);
-      if (categoryFilter) params.append("category", categoryFilter);
-      if (statusFilter) params.append("status", statusFilter);
-
-      const res = await fetch(`/api/admin/templates?${params.toString()}`);
-      if (!res.ok) {
-        if (res.status === 403 || res.status === 401) {
-          setErrorMsg("Access restricted to Admins. Please log in with an Administrator account.");
-          return;
-        }
-        throw new Error("Failed to load templates");
-      }
-      const data = await res.json();
-      setTemplates(data.templates || []);
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   useEffect(() => {
-    fetchTemplates();
-  }, [categoryFilter, statusFilter]);
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const {
+    data,
+    isLoading: loading,
+    isFetching,
+    error: queryError,
+  } = useAdminTemplatesQuery({
+    search: debouncedSearch,
+    category: categoryFilter || "ALL",
+    status: statusFilter || "ALL",
+  });
+
+  const templates: TemplateItem[] = data?.templates || [];
+  const errorMsg = queryError instanceof Error ? queryError.message : null;
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchTemplates();
+    setDebouncedSearch(search.trim());
   };
 
   const handleCreateTemplate = async (e: React.FormEvent) => {
@@ -97,20 +93,26 @@ export default function AdminTemplatesPage() {
         throw new Error(err.error || "Failed to create template");
       }
 
-      const data = await res.json();
+      const created = await res.json();
+      queryClient.invalidateQueries({ queryKey: ["admin", "templates"] });
+      feedback.success(`Template "${newName.trim()}" created`);
       setIsCreateOpen(false);
-      router.push(`/admin/templates/${data.template.id}/edit`);
+      router.push(`/admin/templates/${created.template.id}/edit`);
     } catch (err: any) {
-      alert(`Error creating template: ${err.message}`);
+      feedback.error(`Error creating template: ${err.message}`);
     } finally {
       setIsCreating(false);
     }
   };
 
   const handleDeleteTemplate = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) {
-      return;
-    }
+    const ok = await feedback.confirm({
+      title: "Delete Template",
+      message: `Are you sure you want to delete "${name}"? This action cannot be undone.`,
+      confirmText: "Delete Template",
+      variant: "danger",
+    });
+    if (!ok) return;
 
     try {
       const res = await fetch(`/api/admin/templates/${id}`, {
@@ -122,9 +124,10 @@ export default function AdminTemplatesPage() {
         throw new Error(err.error || "Failed to delete template");
       }
 
-      await fetchTemplates();
+      queryClient.invalidateQueries({ queryKey: ["admin", "templates"] });
+      feedback.success(`Template "${name}" deleted`);
     } catch (err: any) {
-      alert(`Error: ${err.message}`);
+      feedback.error(`Error: ${err.message}`);
     }
   };
 
@@ -162,9 +165,11 @@ export default function AdminTemplatesPage() {
 
       if (!createRes.ok) throw new Error("Failed to duplicate template");
       const duplicated = await createRes.json();
+      queryClient.invalidateQueries({ queryKey: ["admin", "templates"] });
+      feedback.success(`Template duplicated as "${template.name} (Copy)"`);
       router.push(`/admin/templates/${duplicated.template.id}/edit`);
     } catch (err: any) {
-      alert(`Duplicate failed: ${err.message}`);
+      feedback.error(`Duplicate failed: ${err.message}`);
     }
   };
 
@@ -199,21 +204,30 @@ export default function AdminTemplatesPage() {
         </div>
 
         {errorMsg && (
-          <div className="mb-6 rounded-lg bg-amber-50 border border-amber-200 p-4 text-sm text-amber-800">
-            {errorMsg}
-          </div>
+          <StatusBar
+            variant="warning"
+            critical
+            title="Notice"
+            message={errorMsg}
+            className="mb-6"
+          />
         )}
 
         {/* Filter bar */}
         <div className="mb-6 flex flex-col sm:flex-row items-center gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-          <form onSubmit={handleSearchSubmit} className="flex-1 w-full">
+          <form onSubmit={handleSearchSubmit} className="relative flex-1 w-full">
             <input
               type="text"
               placeholder="Search templates by title or keywords..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-3.5 py-2 pr-20 text-sm focus:border-blue-500 focus:outline-none"
             />
+            {isFetching && !loading && (
+              <span className="absolute right-3 top-1/2 -translate-y-1/2">
+                <Loader variant="inline" size="xs" label="Syncing..." />
+              </span>
+            )}
           </form>
 
           <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -245,11 +259,10 @@ export default function AdminTemplatesPage() {
 
         {/* Templates Grid */}
         {loading ? (
-          <div className="flex h-64 items-center justify-center">
-            <div className="flex flex-col items-center gap-2">
-              <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
-              <span className="text-sm text-slate-500">Loading templates...</span>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <SkeletonCard key={idx} lines={3} hasFooter />
+            ))}
           </div>
         ) : templates.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-white p-12 text-center">

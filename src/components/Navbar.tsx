@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCurrentUserQuery } from "@/lib/queries/useAppQueries";
 import {
   HiOutlineHome,
   HiOutlineUsers,
@@ -17,6 +19,7 @@ import {
   HiOutlineBuildingOffice2,
   HiOutlineTag,
   HiOutlineSparkles,
+  HiOutlinePencilSquare,
 } from "react-icons/hi2";
 
 interface UserInfo {
@@ -29,7 +32,9 @@ interface UserInfo {
 export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const [user, setUser] = useState<UserInfo | null>(null);
+  const queryClient = useQueryClient();
+  const { data: meData } = useCurrentUserQuery();
+  const user: UserInfo | null = meData?.user || null;
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
@@ -43,15 +48,6 @@ export default function Navbar() {
     } catch {
       // Ignore localStorage errors
     }
-
-    fetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.user) {
-          setUser(data.user);
-        }
-      })
-      .catch(() => {});
   }, []);
 
   const toggleCollapse = () => {
@@ -67,9 +63,11 @@ export default function Navbar() {
   const handleLogout = async () => {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
+      queryClient.clear();
       router.push("/login");
       router.refresh();
     } catch {
+      queryClient.clear();
       router.push("/login");
     }
   };
@@ -81,6 +79,7 @@ export default function Navbar() {
     { href: "/admin/templates", label: "Template Builder", icon: HiOutlinePaintBrush },
     { href: "/admin/tokens", label: "Dynamic Tokens", icon: HiOutlineTag },
     { href: "/admin/prompts", label: "AI Prompts", icon: HiOutlineSparkles },
+    { href: "/admin/fonts", label: "Fonts & Writing", icon: HiOutlinePencilSquare },
     { href: "/lab-generator", label: "Lab Generator", icon: HiOutlineBeaker },
   ];
 

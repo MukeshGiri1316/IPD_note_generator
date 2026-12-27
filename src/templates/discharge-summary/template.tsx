@@ -1,21 +1,93 @@
 import React from "react";
 import { TemplateProps } from "../registry";
+import {
+  BLUE_PEN_TEXT_SHADOW,
+  HANDWRITING_INK_COLOR,
+  getWordJitter,
+} from "@/lib/fonts/handwriting-style";
+
+function DynamicWritingText({
+  text,
+  isSystematic,
+}: {
+  text: string;
+  isSystematic: boolean;
+}) {
+  if (isSystematic) return <>{text}</>;
+  const parts = String(text || "").split(/(\s+)/);
+  let wIdx = 0;
+  return (
+    <>
+      {parts.map((tok, i) => {
+        if (/^\s+$/.test(tok)) return <React.Fragment key={i}>{tok}</React.Fragment>;
+        const j = getWordJitter(wIdx, tok);
+        wIdx += 1;
+        return (
+          <span
+            key={i}
+            style={{
+              display: "inline-block",
+              transform: `rotate(${j.rotateDeg}deg) translateY(${j.translateY}px)`,
+              opacity: j.opacity,
+            }}
+          >
+            {tok}
+          </span>
+        );
+      })}
+    </>
+  );
+}
 
 /**
  * Discharge Summary React template — used for browser preview.
- *
- * Fixed values: hospital name, headings, section labels, layout.
- * Patient placeholders & AI content: rendered in handwriting font (Kalam) with blue pen ink color (#084298).
  */
 export default function DischargeSummaryTemplate({
   patientData,
   generatedContent,
+  fontOverride,
 }: TemplateProps) {
   const p = patientData;
   const c = generatedContent;
+  const isSystematic = fontOverride?.mode === "systematic";
+  const activeFont = isSystematic
+    ? fontOverride?.fontFamily || "Inter, Arial, sans-serif"
+    : fontOverride?.fontFamily || "'Kalam', cursive, sans-serif";
+
+  const dynamicValueStyle: React.CSSProperties = {
+    ...valueCellStyle,
+    fontFamily: activeFont,
+    color: isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR,
+    letterSpacing: isSystematic ? "normal" : "0.014em",
+    textShadow: isSystematic ? "none" : BLUE_PEN_TEXT_SHADOW,
+    filter: isSystematic
+      ? "none"
+      : "url(#ds-blue-pen-rough) contrast(112%) brightness(97%)",
+  };
+
+  const dynamicSectionStyle: React.CSSProperties = {
+    ...sectionContentStyle,
+    fontFamily: activeFont,
+    color: isSystematic ? "#0f172a" : HANDWRITING_INK_COLOR,
+    letterSpacing: isSystematic ? "normal" : "0.014em",
+    textShadow: isSystematic ? "none" : BLUE_PEN_TEXT_SHADOW,
+    filter: isSystematic
+      ? "none"
+      : "url(#ds-blue-pen-rough) contrast(112%) brightness(97%)",
+  };
 
   return (
     <div style={pageStyle}>
+      {!isSystematic && (
+        <svg width="0" height="0" style={{ position: "absolute", width: 0, height: 0 }} aria-hidden="true">
+          <defs>
+            <filter id="ds-blue-pen-rough" x="-4%" y="-8%" width="108%" height="116%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="2" seed="11" result="noise" />
+              <feDisplacementMap in="SourceGraphic" in2="noise" scale="0.58" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+          </defs>
+        </svg>
+      )}
       {/* Hospital Header */}
       <div style={headerStyle}>
         <h1 style={hospitalNameStyle}>VYAS SUPERSPECIALITY HOSPITAL</h1>
@@ -35,50 +107,54 @@ export default function DischargeSummaryTemplate({
           <tr>
             <td style={labelCellStyle}>Patient Name</td>
             <td style={colonStyle}>:</td>
-            <td style={valueCellStyle}>{p.name}</td>
+            <td style={dynamicValueStyle}><DynamicWritingText text={p.name} isSystematic={isSystematic} /></td>
             <td style={labelCellStyle}>IPD No.</td>
             <td style={colonStyle}>:</td>
-            <td style={valueCellStyle}>{p.ipdNumber}</td>
+            <td style={dynamicValueStyle}><DynamicWritingText text={p.ipdNumber} isSystematic={isSystematic} /></td>
           </tr>
           <tr>
             <td style={labelCellStyle}>Age / Gender</td>
             <td style={colonStyle}>:</td>
-            <td style={valueCellStyle}>
-              {p.age} yrs / {p.gender}
+            <td style={dynamicValueStyle}>
+              <DynamicWritingText text={`${p.age} yrs / ${p.gender}`} isSystematic={isSystematic} />
             </td>
             <td style={labelCellStyle}>Reg. No.</td>
             <td style={colonStyle}>:</td>
-            <td style={valueCellStyle}>{p.patientNumber}</td>
+            <td style={dynamicValueStyle}><DynamicWritingText text={p.patientNumber} isSystematic={isSystematic} /></td>
           </tr>
           <tr>
             <td style={labelCellStyle}>Date of Admission</td>
             <td style={colonStyle}>:</td>
-            <td style={valueCellStyle}>{p.admissionDate}</td>
+            <td style={dynamicValueStyle}><DynamicWritingText text={p.admissionDate} isSystematic={isSystematic} /></td>
             <td style={labelCellStyle}>Date of Discharge</td>
             <td style={colonStyle}>:</td>
-            <td style={valueCellStyle}>{p.dischargeDate || "—"}</td>
+            <td style={dynamicValueStyle}><DynamicWritingText text={p.dischargeDate || "—"} isSystematic={isSystematic} /></td>
           </tr>
           <tr>
             <td style={labelCellStyle}>Diagnosis</td>
             <td style={colonStyle}>:</td>
-            <td colSpan={4} style={valueCellStyle}>
-              {p.primaryDiagnosis}
-              {p.secondaryDiagnosis ? ` / ${p.secondaryDiagnosis}` : ""}
+            <td colSpan={4} style={dynamicValueStyle}>
+              <DynamicWritingText
+                text={`${p.primaryDiagnosis}${p.secondaryDiagnosis ? ` / ${p.secondaryDiagnosis}` : ""}`}
+                isSystematic={isSystematic}
+              />
             </td>
           </tr>
         </tbody>
       </table>
 
-      {/* Clinical Sections (Rendered in handwriting font with blue pen writing color) */}
-      <Section title="Clinical History" content={c.clinicalHistory} />
-      <Section title="Examination" content={c.examination} />
-      <Section title="Investigation Summary" content={c.investigationSummary} />
-      <Section title="Hospital Course" content={c.hospitalCourse} />
+      {/* Clinical Sections */}
+      <Section title="Clinical History" content={c.clinicalHistory} contentStyle={dynamicSectionStyle} isSystematic={isSystematic} />
+      <Section title="Examination" content={c.examination} contentStyle={dynamicSectionStyle} isSystematic={isSystematic} />
+      <Section title="Investigation Summary" content={c.investigationSummary} contentStyle={dynamicSectionStyle} isSystematic={isSystematic} />
+      <Section title="Hospital Course" content={c.hospitalCourse} contentStyle={dynamicSectionStyle} isSystematic={isSystematic} />
       <Section
         title="Condition at Discharge"
         content={c.conditionAtDischarge}
+        contentStyle={dynamicSectionStyle}
+        isSystematic={isSystematic}
       />
-      <Section title="Discharge Advice" content={c.dischargeAdvice} />
+      <Section title="Discharge Advice" content={c.dischargeAdvice} contentStyle={dynamicSectionStyle} isSystematic={isSystematic} />
 
       {/* Footer */}
       <div style={footerStyle}>
@@ -101,11 +177,23 @@ export default function DischargeSummaryTemplate({
 }
 
 /** A single titled section. */
-function Section({ title, content }: { title: string; content?: string }) {
+function Section({
+  title,
+  content,
+  contentStyle,
+  isSystematic,
+}: {
+  title: string;
+  content?: string;
+  contentStyle: React.CSSProperties;
+  isSystematic: boolean;
+}) {
   return (
     <div style={sectionStyle}>
       <h3 style={sectionTitleStyle}>{title}</h3>
-      <p style={sectionContentStyle}>{content || "—"}</p>
+      <p style={contentStyle}>
+        <DynamicWritingText text={content || "—"} isSystematic={isSystematic} />
+      </p>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { createAuditLog } from "@/lib/audit";
 import { DocumentStatus, Prisma } from "@prisma/client";
 import { getTemplateTokenBindings } from "@/lib/tokens/token-service";
 import { isVisualBuilderTemplate } from "@/lib/template-builder/builder-doc-helper";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 
 interface RouteParams {
   params: Promise<{ documentId: string }>;
@@ -137,6 +138,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       entityId: documentId,
       metadata: { newVersion: nextVersionNumber, status: updated.status },
     });
+
+    invalidateCacheTags(CACHE_TAGS.DOCUMENTS, CACHE_TAGS.DASHBOARD);
 
     return NextResponse.json({ success: true, document: updated });
   } catch (error) {

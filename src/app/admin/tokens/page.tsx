@@ -1,9 +1,14 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import Navbar from "@/components/Navbar";
 import { DynamicTokenDTO } from "@/types/template-builder";
+import { useAdminTemplatesQuery, useAdminTokensQuery } from "@/lib/queries/useAppQueries";
+import { SkeletonTable } from "@/components/ui/Skeleton";
+import { Loader } from "@/components/ui/Loader";
+import { StatusBar, useFeedback } from "@/components/ui/StatusFeedbackProvider";
 import {
   FiTag,
   FiPlus,
@@ -50,10 +55,8 @@ function slugifyTitleToKey(title: string, category: string): string {
 }
 
 export default function DynamicTokensPage() {
-  const [tokens, setTokens] = useState<DynamicTokenDTO[]>([]);
-  const [templates, setTemplates] = useState<TemplateOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const feedback = useFeedback();
 
   // Filters & Debounced Search
   const [search, setSearch] = useState("");
@@ -62,23 +65,9 @@ export default function DynamicTokensPage() {
   const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "template">("all");
   const [templateFilter, setTemplateFilter] = useState<string>("");
 
-  // Pagination & Server Stats
+  // Pagination
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(15);
-  const [pagination, setPagination] = useState({
-    total: 0,
-    page: 1,
-    limit: 15,
-    totalPages: 1,
-    hasNextPage: false,
-    hasPrevPage: false,
-  });
-  const [stats, setStats] = useState({
-    total: 0,
-    aiCount: 0,
-    systemCount: 0,
-    templateScopedCount: 0,
-  });
 
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -110,56 +99,39 @@ export default function DynamicTokensPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  // Load templates list once for scope dropdowns
-  useEffect(() => {
-    fetch("/api/admin/templates")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((tplData) => {
-        if (tplData?.templates) {
-          setTemplates(tplData.templates);
-        }
-      })
-      .catch(() => {});
-  }, []);
+  const { data: templatesData } = useAdminTemplatesQuery();
+  const templates: TemplateOption[] = templatesData?.templates || [];
 
-  const fetchData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  const {
+    data: tokData,
+    isLoading: loading,
+    isFetching,
+    error: tokQueryError,
+  } = useAdminTokensQuery({
+    page,
+    limit,
+    search: debouncedSearch,
+    sourceType: sourceFilter,
+    scope: scopeFilter,
+    templateId: templateFilter || undefined,
+  });
 
-      const params = new URLSearchParams();
-      params.set("page", String(page));
-      params.set("limit", String(limit));
-      if (debouncedSearch) params.set("search", debouncedSearch);
-      if (sourceFilter !== "ALL") params.set("sourceType", sourceFilter);
-      if (scopeFilter !== "all") params.set("scope", scopeFilter);
-      if (templateFilter) params.set("templateId", templateFilter);
-
-      const tokRes = await fetch(`/api/admin/tokens?${params.toString()}`);
-
-      if (!tokRes.ok) {
-        const err = await tokRes.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to load dynamic tokens");
-      }
-
-      const tokData = await tokRes.json();
-      setTokens(tokData.tokens || []);
-      if (tokData.pagination) {
-        setPagination(tokData.pagination);
-      }
-      if (tokData.stats) {
-        setStats(tokData.stats);
-      }
-    } catch (err: any) {
-      setError(err.message || "Error loading tokens");
-    } finally {
-      setLoading(false);
-    }
-  }, [page, limit, debouncedSearch, sourceFilter, scopeFilter, templateFilter]);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  const tokens: DynamicTokenDTO[] = tokData?.tokens || [];
+  const pagination = tokData?.pagination || {
+    total: 0,
+    page: 1,
+    limit: 15,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPrevPage: false,
+  };
+  const stats = tokData?.stats || {
+    total: 0,
+    aiCount: 0,
+    systemCount: 0,
+    templateScopedCount: 0,
+  };
+  const error = tokQueryError instanceof Error ? tokQueryError.message : null;
 
   const openCreateModal = () => {
     setEditingToken(null);
@@ -259,7 +231,11 @@ export default function DynamicTokensPage() {
       }
 
       setIsModalOpen(false);
-      await fetchData();
+      await queryClient.invalidateQueries({ queryKey: ["admin", "tokens"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin", "prompts"] });
+      feedback.success(
+        editingToken ? `Token "${title.trim()}" updated` : `Token "${title.trim()}" created`
+      );
     } catch (err: any) {
       setFormError(err.message || "Error saving token");
     } finally {
@@ -269,7 +245,13 @@ export default function DynamicTokensPage() {
 
   const handleDeleteToken = async (t: DynamicTokenDTO) => {
     const actionWord = t.isBuiltIn ? "deactivate" : "delete";
-    if (!confirm(`Are you sure you want to ${actionWord} token "${t.title}" (${t.key})?`)) {
+    const ok = await feedback.confirm({
+      title: `${t.isBuiltIn ? "Deactivate" : "Delete"} Token`,
+      message: `Are you sure you want to ${actionWord} token "${t.title}" (${t.key})?`,
+      confirmText: t.isBuiltIn ? "Deactivate" : "Delete",
+      variant: "danger",
+    });
+    if (!ok) {
       return;
     }
 
@@ -279,9 +261,11 @@ export default function DynamicTokensPage() {
         const err = await res.json();
         throw new Error(err.error || "Failed to remove token");
       }
-      await fetchData();
+      await queryClient.invalidateQueries({ queryKey: ["admin", "tokens"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin", "prompts"] });
+      feedback.success(`Token "${t.title}" ${actionWord}d`);
     } catch (err: any) {
-      alert(err.message);
+      feedback.error(err.message);
     }
   };
 
@@ -368,9 +352,13 @@ export default function DynamicTokensPage() {
               placeholder="Search tokens by title, key (e.g. clinical.allergies), or category..."
               className="w-full pl-9 pr-16 py-2 rounded-lg border border-slate-300 text-xs sm:text-sm focus:border-blue-500 focus:outline-none"
             />
-            {search.trim() !== debouncedSearch ? (
-              <span className="absolute right-8 top-1/2 -translate-y-1/2 text-[10px] font-medium text-blue-600">
-                Typing...
+            {search.trim() !== debouncedSearch || (isFetching && !loading) ? (
+              <span className="absolute right-8 top-1/2 -translate-y-1/2">
+                <Loader
+                  variant="inline"
+                  size="xs"
+                  label={search.trim() !== debouncedSearch ? "Typing..." : "Syncing..."}
+                />
               </span>
             ) : null}
             {search && (
@@ -431,17 +419,20 @@ export default function DynamicTokensPage() {
         </div>
 
         {error && (
-          <div className="mb-6 rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-700 flex items-center gap-2">
-            <FiAlertCircle className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
-          </div>
+          <StatusBar
+            variant="error"
+            critical
+            title="Could not load dynamic tokens"
+            message={error}
+            className="mb-6"
+          />
         )}
 
         {/* Tokens Grid / Table */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           {loading ? (
-            <div className="p-12 text-center text-sm text-slate-500">
-              Loading dynamic token registry...
+            <div className="p-4">
+              <SkeletonTable rows={6} cols={5} />
             </div>
           ) : tokens.length === 0 ? (
             <div className="p-12 text-center">

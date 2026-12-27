@@ -6,6 +6,8 @@ import {
   buildBuilderDataDictionary,
   resolveBuilderTemplatePages,
 } from "@/lib/template-builder/builder-doc-helper";
+import { getActiveCustomFonts } from "@/lib/fonts/font-service";
+import type { PreviewFontOverride } from "@/lib/fonts/handwriting-style";
 
 /**
  * POST /api/documents/preview-builder
@@ -16,7 +18,12 @@ export async function POST(request: NextRequest) {
   try {
     await requireSession();
     const body = await request.json();
-    const { templateId, admissionId, values } = body;
+    const { templateId, admissionId, values, fontOverride } = body as {
+      templateId?: string;
+      admissionId?: string;
+      values?: Record<string, unknown>;
+      fontOverride?: PreviewFontOverride;
+    };
 
     if (!templateId || !admissionId) {
       return NextResponse.json(
@@ -25,7 +32,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const [template, admission] = await Promise.all([
+    const [template, admission, customFonts] = await Promise.all([
       prisma.template.findUnique({
         where: { id: templateId },
         include: {
@@ -48,6 +55,7 @@ export async function POST(request: NextRequest) {
         where: { id: admissionId },
         include: { patient: true },
       }),
+      getActiveCustomFonts(),
     ]);
 
     if (!template) {
@@ -66,12 +74,18 @@ export async function POST(request: NextRequest) {
 
     const html = renderBuilderTemplateHtml(
       { name: template.name, pages },
-      dataDictionary
+      dataDictionary,
+      { fontOverride, customFonts }
     );
 
     return NextResponse.json({
       html,
       dataDictionary,
+      pagesMeta: pages.map((p) => ({
+        width: p.width || 210,
+        height: p.height || 297,
+        paperSize: (p.metadata as any)?.paperSize || "A4",
+      })),
     });
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") {

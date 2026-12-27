@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { DynamicTokenDTO, TemplateComponentData, TemplatePageData, TemplatePlaceholder } from "@/types/template-builder";
+import type { RunStyleState } from "@/lib/template-builder/rich-text";
 
 export interface TemplateBuilderState {
   // Template metadata
@@ -34,13 +35,17 @@ export interface TemplateBuilderState {
   history: TemplatePageData[][];
   future: TemplatePageData[][];
 
-  // Modals
+  // Modals & Right Panel UI
   isAssetPickerOpen: boolean;
   assetPickerCallback: ((asset: { id: string; secureUrl: string; name: string }) => void) | null;
   isPreviewOpen: boolean;
   isPlaceholderModalOpen: boolean;
   isSaveComponentModalOpen: boolean;
-  isTextFormatterOpen: boolean;
+  isPageSettingsOpen: boolean;
+  isCardBoxModalOpen: boolean;
+  isInspectorOpen: boolean;
+  inlineEditingTextId: string | null;
+  activeCaretStyle: Partial<RunStyleState> | null;
 
   // Actions
   initTemplate: (template: any) => void;
@@ -51,9 +56,19 @@ export interface TemplateBuilderState {
   updatePlaceholder: (key: string, updates: Partial<TemplatePlaceholder>) => void;
   deletePlaceholder: (key: string) => void;
   setCurrentPageIndex: (index: number) => void;
+  updateCurrentPageSettings: (
+    updates: {
+      width?: number;
+      height?: number;
+      background?: string;
+      metadata?: Record<string, any>;
+    },
+    applyToAllPages?: boolean
+  ) => void;
   addPage: () => void;
   removePage: (index: number) => void;
-  selectComponent: (id: string | null) => void;
+  selectComponent: (id: string | null, openInspector?: boolean) => void;
+  setIsInspectorOpen: (open: boolean) => void;
   toggleSelectComponent: (id: string) => void;
   selectMultipleComponents: (ids: string[]) => void;
   setEditingGroupChildId: (childId: string | null) => void;
@@ -69,8 +84,11 @@ export interface TemplateBuilderState {
   alignSelectedComponents: (alignment: "left" | "center" | "right" | "top" | "middle" | "bottom") => void;
   bringForward: (id: string) => void;
   sendBackward: (id: string) => void;
+  bringToFront: (id: string) => void;
+  sendToBack: (id: string) => void;
   setZoom: (zoom: number) => void;
   setGridSnap: (snap: boolean) => void;
+  setGridSizeMm: (sizeMm: number) => void;
   undo: () => void;
   redo: () => void;
   setSaveStatus: (status: "saved" | "saving" | "unsaved" | "error", errorMsg?: string | null) => void;
@@ -79,7 +97,10 @@ export interface TemplateBuilderState {
   setIsPreviewOpen: (open: boolean) => void;
   setIsPlaceholderModalOpen: (open: boolean) => void;
   setIsSaveComponentModalOpen: (open: boolean) => void;
-  setIsTextFormatterOpen: (open: boolean) => void;
+  setIsPageSettingsOpen: (open: boolean) => void;
+  setIsCardBoxModalOpen: (open: boolean) => void;
+  setInlineEditingTextId: (id: string | null) => void;
+  setActiveCaretStyle: (style: Partial<RunStyleState> | null) => void;
 }
 
 const MAX_HISTORY = 30;
@@ -95,7 +116,7 @@ function generateCompId(): string {
 function cloneComponentWithFreshIds(comp: Partial<TemplateComponentData>, pageId?: string): TemplateComponentData {
   const cloned = JSON.parse(JSON.stringify(comp));
   const newId = generateCompId();
-  if (cloned.type === "group" && Array.isArray(cloned.properties?.children)) {
+  if ((cloned.type === "group" || cloned.type === "card") && Array.isArray(cloned.properties?.children)) {
     cloned.properties.children = cloned.properties.children.map((child: Partial<TemplateComponentData>) =>
       cloneComponentWithFreshIds(child, pageId)
     );
@@ -154,7 +175,11 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
   isPreviewOpen: false,
   isPlaceholderModalOpen: false,
   isSaveComponentModalOpen: false,
-  isTextFormatterOpen: false,
+  isPageSettingsOpen: false,
+  isCardBoxModalOpen: false,
+  isInspectorOpen: false,
+  inlineEditingTextId: null,
+  activeCaretStyle: null,
 
   initTemplate: (template) => {
     const rawPages = template.pages && template.pages.length > 0 ? template.pages : [
@@ -271,7 +296,11 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
 
   setIsPlaceholderModalOpen: (open) => set({ isPlaceholderModalOpen: open }),
   setIsSaveComponentModalOpen: (open) => set({ isSaveComponentModalOpen: open }),
-  setIsTextFormatterOpen: (open) => set({ isTextFormatterOpen: open }),
+  setIsPageSettingsOpen: (open) => set({ isPageSettingsOpen: open }),
+  setIsCardBoxModalOpen: (open) => set({ isCardBoxModalOpen: open }),
+  setIsInspectorOpen: (open) => set({ isInspectorOpen: open }),
+  setInlineEditingTextId: (id) => set({ inlineEditingTextId: id, ...(id ? {} : { activeCaretStyle: null }) }),
+  setActiveCaretStyle: (style) => set({ activeCaretStyle: style }),
 
   setTemplateMeta: (meta) => {
     set((state) => ({
@@ -293,14 +322,52 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
     }
   },
 
+  updateCurrentPageSettings: (updates, applyToAllPages = false) => {
+    const { pages, currentPageIndex, history } = get();
+    const currentPage = pages[currentPageIndex];
+    if (!currentPage) return;
+
+    const nextPages = deepClonePages(pages);
+    const applyToIndex = (idx: number) => {
+      const target = nextPages[idx];
+      if (!target) return;
+      if (updates.width !== undefined) target.width = Math.max(50, Math.min(600, updates.width));
+      if (updates.height !== undefined) target.height = Math.max(50, Math.min(800, updates.height));
+      if (updates.background !== undefined) target.background = updates.background;
+      if (updates.metadata !== undefined) {
+        target.metadata = {
+          ...(target.metadata || {}),
+          ...updates.metadata,
+        };
+      }
+    };
+
+    if (applyToAllPages) {
+      for (let i = 0; i < nextPages.length; i++) {
+        applyToIndex(i);
+      }
+    } else {
+      applyToIndex(currentPageIndex);
+    }
+
+    set({
+      history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
+      future: [],
+      pages: nextPages,
+      saveStatus: "unsaved",
+    });
+  },
+
   addPage: () => {
-    const { pages, history } = get();
+    const { pages, currentPageIndex, history } = get();
+    const activePage = pages[currentPageIndex];
     const newPageNumber = pages.length + 1;
     const newPage: TemplatePageData = {
       pageNumber: newPageNumber,
-      width: 210,
-      height: 297,
-      background: "#ffffff",
+      width: activePage?.width || 210,
+      height: activePage?.height || 297,
+      background: activePage?.background || "#ffffff",
+      metadata: activePage?.metadata ? JSON.parse(JSON.stringify(activePage.metadata)) : undefined,
       components: [],
     };
 
@@ -338,11 +405,12 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
     });
   },
 
-  selectComponent: (id) => {
+  selectComponent: (id, openInspector) => {
     set({
       selectedComponentId: id,
       selectedComponentIds: id ? [id] : [],
       editingGroupChildId: null,
+      isInspectorOpen: id ? (openInspector !== undefined ? openInspector : true) : false,
     });
   },
 
@@ -425,7 +493,7 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       case "rectangle":
         defaultDimensions = { width: 60, height: 40 };
         defaultProperties = {
-          backgroundColor: "#f8fafc",
+          backgroundColor: "transparent",
           borderColor: "#cbd5e1",
           borderWidth: 1,
           borderRadius: 0,
@@ -434,7 +502,7 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
       case "circle":
         defaultDimensions = { width: 40, height: 40 };
         defaultProperties = {
-          backgroundColor: "#f1f5f9",
+          backgroundColor: "transparent",
           borderColor: "#94a3b8",
           borderWidth: 1,
         };
@@ -456,6 +524,7 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
               { type: "text", content: "SOS", align: "left" },
             ],
           ],
+          backgroundColor: "transparent",
           borderColor: "#94a3b8",
           borderWidth: 0.5,
           borderStyle: "solid",
@@ -474,6 +543,7 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
           boxStyle: "square",
           fontSize: 9.5,
           color: "#1e293b",
+          backgroundColor: "transparent",
         };
         break;
       case "ruled-lines":
@@ -487,6 +557,26 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
           lineWidth: 0.4,
           titleFontSize: 9.5,
           content: "",
+          backgroundColor: "transparent",
+        };
+        break;
+      case "card":
+        defaultDimensions = { width: 185, height: 38 };
+        defaultProperties = {
+          backgroundColor: "transparent",
+          showBorder: true,
+          borderColor: "#cbd5e1",
+          borderWidth: 0.5,
+          borderStyle: "solid",
+          borderRadius: 2,
+          paddingTop: 2,
+          paddingRight: 2,
+          paddingBottom: 2,
+          paddingLeft: 2,
+          defaultColor: "#0f172a",
+          defaultFontSize: 10,
+          defaultFontFamily: "Inter, sans-serif",
+          children: [],
         };
         break;
     }
@@ -931,17 +1021,23 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
     });
   },
 
-  bringForward: (id) => {
+      bringForward: (id) => {
     const { pages, currentPageIndex, history } = get();
     const page = pages[currentPageIndex];
     if (!page) return;
 
     const nextPages = deepClonePages(pages);
-    const components = nextPages[currentPageIndex].components;
-    const comp = components.find((c: TemplateComponentData) => c.id === id);
-    if (!comp) return;
+    const sorted = [...nextPages[currentPageIndex].components].sort(
+      (a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)
+    );
+    const idx = sorted.findIndex((c) => c.id === id);
+    if (idx === -1 || idx >= sorted.length - 1) return;
 
-    comp.zIndex += 1;
+    [sorted[idx], sorted[idx + 1]] = [sorted[idx + 1], sorted[idx]];
+    sorted.forEach((c, i) => {
+      c.zIndex = i;
+    });
+    nextPages[currentPageIndex].components = sorted;
 
     set({
       history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
@@ -957,11 +1053,71 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
     if (!page) return;
 
     const nextPages = deepClonePages(pages);
-    const components = nextPages[currentPageIndex].components;
-    const comp = components.find((c: TemplateComponentData) => c.id === id);
-    if (!comp || comp.zIndex <= 0) return;
+    const sorted = [...nextPages[currentPageIndex].components].sort(
+      (a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)
+    );
+    const idx = sorted.findIndex((c) => c.id === id);
+    if (idx <= 0) return;
 
-    comp.zIndex = Math.max(0, comp.zIndex - 1);
+    [sorted[idx], sorted[idx - 1]] = [sorted[idx - 1], sorted[idx]];
+    sorted.forEach((c, i) => {
+      c.zIndex = i;
+    });
+    nextPages[currentPageIndex].components = sorted;
+
+    set({
+      history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
+      future: [],
+      pages: nextPages,
+      saveStatus: "unsaved",
+    });
+  },
+
+  bringToFront: (id) => {
+    const { pages, currentPageIndex, history } = get();
+    const page = pages[currentPageIndex];
+    if (!page) return;
+
+    const nextPages = deepClonePages(pages);
+    const sorted = [...nextPages[currentPageIndex].components].sort(
+      (a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)
+    );
+    const idx = sorted.findIndex((c) => c.id === id);
+    if (idx === -1 || idx >= sorted.length - 1) return;
+
+    const [item] = sorted.splice(idx, 1);
+    sorted.push(item);
+    sorted.forEach((c, i) => {
+      c.zIndex = i;
+    });
+    nextPages[currentPageIndex].components = sorted;
+
+    set({
+      history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
+      future: [],
+      pages: nextPages,
+      saveStatus: "unsaved",
+    });
+  },
+
+  sendToBack: (id) => {
+    const { pages, currentPageIndex, history } = get();
+    const page = pages[currentPageIndex];
+    if (!page) return;
+
+    const nextPages = deepClonePages(pages);
+    const sorted = [...nextPages[currentPageIndex].components].sort(
+      (a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)
+    );
+    const idx = sorted.findIndex((c) => c.id === id);
+    if (idx <= 0) return;
+
+    const [item] = sorted.splice(idx, 1);
+    sorted.unshift(item);
+    sorted.forEach((c, i) => {
+      c.zIndex = i;
+    });
+    nextPages[currentPageIndex].components = sorted;
 
     set({
       history: [...history.slice(-MAX_HISTORY), deepClonePages(pages)],
@@ -977,6 +1133,10 @@ export const useTemplateBuilderStore = create<TemplateBuilderState>((set, get) =
 
   setGridSnap: (snap) => {
     set({ gridSnap: snap });
+  },
+
+  setGridSizeMm: (sizeMm) => {
+    set({ gridSizeMm: Math.max(1, Math.min(25, sizeMm)) });
   },
 
   undo: () => {

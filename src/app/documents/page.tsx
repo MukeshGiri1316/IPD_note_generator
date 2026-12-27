@@ -1,9 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import { FiZap, FiDownload } from "react-icons/fi";
+import { useDocumentsListQuery } from "@/lib/queries/useAppQueries";
+import { SkeletonTable } from "@/components/ui/Skeleton";
+import { Loader } from "@/components/ui/Loader";
+import { StatusBar, useFeedback } from "@/components/ui/StatusFeedbackProvider";
 
 interface DocumentListItem {
   id: string;
@@ -23,32 +27,15 @@ interface DocumentListItem {
 }
 
 export default function DocumentsListPage() {
-  const [documents, setDocuments] = useState<DocumentListItem[]>([]);
+  const feedback = useFeedback();
   const [statusFilter, setStatusFilter] = useState<string>("");
-  const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
-  const fetchDocuments = useCallback(async () => {
-    try {
-      setLoading(true);
-      const url = statusFilter
-        ? `/api/documents?status=${statusFilter}`
-        : "/api/documents";
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        setDocuments(data.documents || []);
-      }
-    } catch (err) {
-      console.error("Failed to fetch documents:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [statusFilter]);
-
-  useEffect(() => {
-    fetchDocuments();
-  }, [fetchDocuments]);
+  const { data, isLoading, isFetching, isError, error } = useDocumentsListQuery(
+    statusFilter || "ALL"
+  );
+  const documents: DocumentListItem[] = data?.documents || [];
+  const loading = isLoading;
 
   const handleDownloadPdf = async (docId: string, ipdNumber: string) => {
     try {
@@ -72,8 +59,9 @@ export default function DocumentsListPage() {
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
+      feedback.success(`PDF downloaded for ${ipdNumber}`);
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Error downloading PDF");
+      feedback.error(err instanceof Error ? err.message : "Error downloading PDF");
     } finally {
       setDownloadingId(null);
     }
@@ -120,16 +108,30 @@ export default function DocumentsListPage() {
             ))}
           </div>
 
-          <span className="text-xs text-gray-500">
-            {documents.length} document{documents.length !== 1 ? "s" : ""}
-          </span>
+          <div className="flex items-center gap-3">
+            {isFetching && !loading && (
+              <Loader variant="inline" size="xs" label="Syncing..." />
+            )}
+            <span className="text-xs text-gray-500">
+              {documents.length} document{documents.length !== 1 ? "s" : ""}
+            </span>
+          </div>
         </div>
+
+        {isError && (
+          <StatusBar
+            variant="error"
+            title="Could not load documents"
+            message={error instanceof Error ? error.message : "Failed to load documents"}
+            className="mb-4"
+          />
+        )}
 
         {/* Documents Table */}
         <div className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-xs">
           {loading ? (
-            <div className="p-12 text-center text-gray-500 text-sm">
-              Loading documents...
+            <div className="p-4">
+              <SkeletonTable rows={6} cols={6} />
             </div>
           ) : documents.length === 0 ? (
             <div className="p-12 text-center">
@@ -202,10 +204,16 @@ export default function DocumentsListPage() {
                         <button
                           onClick={() => handleDownloadPdf(doc.id, doc.admission.ipdNumber)}
                           disabled={downloadingId === doc.id}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-green-50 text-green-700 hover:bg-green-100 rounded text-xs font-medium disabled:opacity-50 transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-green-50 text-green-700 hover:bg-green-100 rounded text-xs font-medium disabled:opacity-50 transition-colors cursor-pointer"
                         >
-                          <FiDownload className="w-3 h-3" />
-                          <span>{downloadingId === doc.id ? "PDF..." : "PDF"}</span>
+                          {downloadingId === doc.id ? (
+                            <Loader variant="inline" size="xs" color="emerald" label="PDF..." />
+                          ) : (
+                            <>
+                              <FiDownload className="w-3 h-3" />
+                              <span>PDF</span>
+                            </>
+                          )}
                         </button>
                       </td>
                     </tr>
