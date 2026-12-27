@@ -6,6 +6,10 @@ import { DocumentStatus, Prisma } from "@prisma/client";
 import { getTemplateTokenBindings } from "@/lib/tokens/token-service";
 import { isVisualBuilderTemplate } from "@/lib/template-builder/builder-doc-helper";
 import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
+import {
+  ADMISSION_FULL_INCLUDE,
+  resolveConsultantSignatureForDocument,
+} from "@/lib/hospital/admission-context";
 
 interface RouteParams {
   params: Promise<{ documentId: string }>;
@@ -20,9 +24,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       where: { id: documentId },
       include: {
         admission: {
-          include: {
-            patient: true,
-          },
+          include: ADMISSION_FULL_INCLUDE,
         },
         template: {
           include: {
@@ -61,10 +63,21 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         ? await getTemplateTokenBindings(document.templateId)
         : null;
 
+    const finalObj = (document.finalContent as Record<string, unknown>) || {};
+    const docConsultantName =
+      typeof finalObj["admission.consultant"] === "string"
+        ? finalObj["admission.consultant"]
+        : document.admission.consultantName;
+    const consultantResolution = await resolveConsultantSignatureForDocument({
+      linkedConsultant: document.admission.consultant,
+      documentConsultantName: docConsultantName,
+    });
+
     return NextResponse.json({
       document,
       isBuilderTemplate,
       boundTokens,
+      consultantResolution,
     });
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") {

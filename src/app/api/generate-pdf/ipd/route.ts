@@ -12,6 +12,10 @@ import {
 } from "@/lib/template-builder/builder-doc-helper";
 import { TemplateProps } from "@/templates/registry";
 import { getActiveCustomFonts } from "@/lib/fonts/font-service";
+import {
+  ADMISSION_FULL_INCLUDE,
+  resolveConsultantSignatureForDocument,
+} from "@/lib/hospital/admission-context";
 import type { PreviewFontOverride } from "@/lib/fonts/handwriting-style";
 
 export const runtime = "nodejs";
@@ -35,7 +39,7 @@ export async function POST(request: NextRequest) {
         where: { id: documentId },
         include: {
           admission: {
-            include: { patient: true },
+            include: ADMISSION_FULL_INCLUDE,
           },
           template: {
             include: {
@@ -81,6 +85,12 @@ export async function POST(request: NextRequest) {
         { fontOverride, customFonts }
       );
     } else {
+      const finalObj = (doc.finalContent as Record<string, string>) || {};
+      const resolvedSig = await resolveConsultantSignatureForDocument({
+        linkedConsultant: admission.consultant,
+        documentConsultantName: finalObj["admission.consultant"] || admission.consultantName,
+      });
+
       const templateProps: TemplateProps = {
         patientData: {
           name: patient.name,
@@ -94,8 +104,15 @@ export async function POST(request: NextRequest) {
             : undefined,
           primaryDiagnosis: admission.primaryDiagnosis,
           secondaryDiagnosis: admission.secondaryDiagnosis || undefined,
+          department: admission.department?.name || undefined,
+          ward: admission.ward?.name || admission.wardName || undefined,
+          bed: admission.bed?.bedNumber || admission.bedNumber || undefined,
+          wardLocation: admission.ward?.location?.name || undefined,
+          unit: admission.department?.name || undefined,
+          consultant: resolvedSig.consultantName,
+          consultantSignatureUrl: resolvedSig.signatureUrl || undefined,
         },
-        generatedContent: (doc.finalContent as Record<string, string>) || {},
+        generatedContent: finalObj,
         fontOverride,
       };
 

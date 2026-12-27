@@ -4,6 +4,7 @@ import { AdmissionCreateSchema } from "@/lib/validation/admission";
 import { requireSession } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
 import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
+import { formatConsultantDisplayName } from "@/lib/hospital/admission-context";
 import { Prisma } from "@prisma/client";
 
 export async function POST(request: NextRequest) {
@@ -40,22 +41,69 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const admission = await prisma.admission.create({
-      data: {
-        patientId: data.patientId,
-        ipdNumber: data.ipdNumber,
-        admissionDate: new Date(data.admissionDate),
-        dischargeDate: data.dischargeDate ? new Date(data.dischargeDate) : null,
-        primaryDiagnosis: data.primaryDiagnosis,
-        secondaryDiagnosis: data.secondaryDiagnosis || null,
-        clinicalHistory: data.clinicalHistory || null,
-        symptoms: data.symptoms || null,
-        examinationFindings: data.examinationFindings || null,
-        investigationDetails: data.investigationDetails
-          ? (data.investigationDetails as Prisma.InputJsonValue)
-          : Prisma.JsonNull,
-        treatmentDetails: data.treatmentDetails || null,
-      },
+    const [resolvedDoctor, resolvedDiagnosis, resolvedWard, resolvedBed] = await Promise.all([
+      data.consultantId
+        ? prisma.consultantDoctor.findUnique({ where: { id: data.consultantId } })
+        : Promise.resolve(null),
+      data.diagnosisId
+        ? prisma.diagnosis.findUnique({ where: { id: data.diagnosisId } })
+        : Promise.resolve(null),
+      data.wardId
+        ? prisma.ward.findUnique({ where: { id: data.wardId } })
+        : Promise.resolve(null),
+      data.bedId
+        ? prisma.bed.findUnique({ where: { id: data.bedId } })
+        : Promise.resolve(null),
+    ]);
+
+    const effectiveDepartmentId =
+      data.departmentId ||
+      resolvedDiagnosis?.departmentId ||
+      resolvedDoctor?.departmentId ||
+      null;
+
+    const consultantName =
+      data.consultantName ||
+      (resolvedDoctor ? formatConsultantDisplayName(resolvedDoctor) : null);
+    const wardName = data.wardName || resolvedWard?.name || null;
+    const bedNumber = data.bedNumber || resolvedBed?.bedNumber || null;
+
+    const admission = await prisma.$transaction(async (tx) => {
+      const created = await tx.admission.create({
+        data: {
+          patientId: data.patientId,
+          ipdNumber: data.ipdNumber,
+          admissionDate: new Date(data.admissionDate),
+          dischargeDate: data.dischargeDate ? new Date(data.dischargeDate) : null,
+          primaryDiagnosis: data.primaryDiagnosis || resolvedDiagnosis?.name || "",
+          secondaryDiagnosis:
+            data.secondaryDiagnosis || resolvedDiagnosis?.defaultSecondary || null,
+          clinicalHistory: data.clinicalHistory || null,
+          symptoms: data.symptoms || null,
+          examinationFindings: data.examinationFindings || null,
+          investigationDetails: data.investigationDetails
+            ? (data.investigationDetails as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+          treatmentDetails: data.treatmentDetails || null,
+          departmentId: effectiveDepartmentId,
+          consultantId: resolvedDoctor?.id || null,
+          diagnosisId: resolvedDiagnosis?.id || null,
+          wardId: resolvedWard?.id || resolvedBed?.wardId || null,
+          bedId: resolvedBed?.id || null,
+          consultantName,
+          wardName,
+          bedNumber,
+        },
+      });
+
+      if (resolvedBed?.id) {
+        await tx.bed.update({
+          where: { id: resolvedBed.id },
+          data: { status: "OCCUPIED" },
+        });
+      }
+
+      return created;
     });
 
     await createAuditLog({
@@ -66,7 +114,12 @@ export async function POST(request: NextRequest) {
       metadata: { ipdNumber: admission.ipdNumber, patientId: admission.patientId },
     });
 
-    invalidateCacheTags(CACHE_TAGS.DASHBOARD, CACHE_TAGS.PATIENTS);
+    invalidateCacheTags(
+      CACHE_TAGS.DASHBOARD,
+      CACHE_TAGS.PATIENTS,
+      CACHE_TAGS.MASTER_DATA,
+      CACHE_TAGS.BEDS
+    );
 
     return NextResponse.json({ success: true, admission }, { status: 201 });
   } catch (error) {

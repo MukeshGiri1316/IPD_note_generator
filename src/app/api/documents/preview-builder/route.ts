@@ -7,6 +7,7 @@ import {
   resolveBuilderTemplatePages,
 } from "@/lib/template-builder/builder-doc-helper";
 import { getActiveCustomFonts } from "@/lib/fonts/font-service";
+import { ADMISSION_FULL_INCLUDE } from "@/lib/hospital/admission-context";
 import type { PreviewFontOverride } from "@/lib/fonts/handwriting-style";
 
 /**
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest) {
       }),
       prisma.admission.findUnique({
         where: { id: admissionId },
-        include: { patient: true },
+        include: ADMISSION_FULL_INCLUDE,
       }),
       getActiveCustomFonts(),
     ]);

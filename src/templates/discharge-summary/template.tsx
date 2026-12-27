@@ -130,6 +130,21 @@ export default function DischargeSummaryTemplate({
             <td style={colonStyle}>:</td>
             <td style={dynamicValueStyle}><DynamicWritingText text={p.dischargeDate || "—"} isSystematic={isSystematic} /></td>
           </tr>
+          {(p.department || p.ward || p.consultant) && (
+            <tr>
+              <td style={labelCellStyle}>Department / Ward</td>
+              <td style={colonStyle}>:</td>
+              <td style={dynamicValueStyle}>
+                <DynamicWritingText
+                  text={[p.department, p.ward ? (p.bed ? `${p.ward} (${p.bed})` : p.ward) : ""].filter(Boolean).join(" — ") || "—"}
+                  isSystematic={isSystematic}
+                />
+              </td>
+              <td style={labelCellStyle}>Consultant</td>
+              <td style={colonStyle}>:</td>
+              <td style={dynamicValueStyle}><DynamicWritingText text={p.consultant || "—"} isSystematic={isSystematic} /></td>
+            </tr>
+          )}
           <tr>
             <td style={labelCellStyle}>Diagnosis</td>
             <td style={colonStyle}>:</td>
@@ -159,12 +174,30 @@ export default function DischargeSummaryTemplate({
       {/* Footer */}
       <div style={footerStyle}>
         <div style={sigBlockStyle}>
+          <div style={{ height: "14mm" }} />
           <div style={sigLineStyle} />
           <p style={sigLabelStyle}>Treating Doctor</p>
         </div>
         <div style={sigBlockStyle}>
+          <div
+            style={{
+              height: "14mm",
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "center",
+              paddingBottom: "1mm",
+            }}
+          >
+            {p.consultantSignatureUrl ? (
+              <img
+                src={p.consultantSignatureUrl}
+                alt="Consultant Signature"
+                style={{ maxHeight: "13mm", maxWidth: "45mm", objectFit: "contain" }}
+              />
+            ) : null}
+          </div>
           <div style={sigLineStyle} />
-          <p style={sigLabelStyle}>Consultant</p>
+          <p style={sigLabelStyle}>{p.consultant || "Consultant"}</p>
         </div>
       </div>
 

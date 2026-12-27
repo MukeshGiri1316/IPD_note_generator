@@ -42,6 +42,25 @@ interface DocumentDetail {
     dischargeDate?: string | null;
     primaryDiagnosis: string;
     secondaryDiagnosis?: string | null;
+    consultantName?: string | null;
+    wardName?: string | null;
+    bedNumber?: string | null;
+    department?: { id: string; name: string } | null;
+    consultant?: {
+      id: string;
+      name: string;
+      qualification?: string | null;
+      signatureUrl?: string | null;
+    } | null;
+    ward?: {
+      id: string;
+      name: string;
+      location?: { id: string; name: string } | null;
+    } | null;
+    bed?: {
+      id: string;
+      bedNumber: string;
+    } | null;
     patient: {
       id: string;
       name: string;
@@ -260,6 +279,24 @@ export default function DocumentDetailPage({ params }: PageProps) {
   const activeContent: Record<string, string> =
     draftContent ?? ((doc.finalContent as Record<string, string>) || {});
 
+  const resolvedConsultantInfo = docData?.consultantResolution as
+    | { consultantName?: string; signatureUrl?: string }
+    | undefined;
+  const resolvedConsultantName =
+    activeContent["admission.consultant"] ||
+    resolvedConsultantInfo?.consultantName ||
+    (doc.admission.consultant?.name
+      ? doc.admission.consultant.qualification
+        ? `${doc.admission.consultant.name}, ${doc.admission.consultant.qualification}`
+        : doc.admission.consultant.name
+      : doc.admission.consultantName) ||
+    undefined;
+  const resolvedConsultantSig =
+    activeContent["signature.consultant"] ||
+    resolvedConsultantInfo?.signatureUrl ||
+    doc.admission.consultant?.signatureUrl ||
+    undefined;
+
   const templateProps: TemplateProps = {
     patientData: {
       name: p.name,
@@ -273,6 +310,13 @@ export default function DocumentDetailPage({ params }: PageProps) {
         : undefined,
       primaryDiagnosis: doc.admission.primaryDiagnosis,
       secondaryDiagnosis: doc.admission.secondaryDiagnosis || undefined,
+      department: doc.admission.department?.name || undefined,
+      ward: doc.admission.ward?.name || doc.admission.wardName || undefined,
+      bed: doc.admission.bed?.bedNumber || doc.admission.bedNumber || undefined,
+      wardLocation: doc.admission.ward?.location?.name || undefined,
+      unit: doc.admission.department?.name || undefined,
+      consultant: resolvedConsultantName,
+      consultantSignatureUrl: resolvedConsultantSig,
     },
     generatedContent: activeContent,
   };

@@ -3,6 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { AdmissionUpdateSchema } from "@/lib/validation/admission";
 import { requireSession } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
+import {
+  ADMISSION_FULL_INCLUDE,
+  formatConsultantDisplayName,
+} from "@/lib/hospital/admission-context";
 import { AdmissionStatus, Prisma } from "@prisma/client";
 
 async function resolveAdmissionId(
@@ -50,7 +55,7 @@ export async function GET(
     const admission = await prisma.admission.findUnique({
       where: { id: admissionId },
       include: {
-        patient: true,
+        ...ADMISSION_FULL_INCLUDE,
         documents: {
           orderBy: { createdAt: "desc" },
           include: {
@@ -119,25 +124,69 @@ export async function PUT(
 
     const data = parsed.data;
 
-    const updated = await prisma.admission.update({
-      where: { id: admissionId },
-      data: {
-        ...(data.dischargeDate !== undefined && {
-          dischargeDate: data.dischargeDate ? new Date(data.dischargeDate) : null,
-        }),
-        ...(data.primaryDiagnosis !== undefined && { primaryDiagnosis: data.primaryDiagnosis }),
-        ...(data.secondaryDiagnosis !== undefined && { secondaryDiagnosis: data.secondaryDiagnosis }),
-        ...(data.clinicalHistory !== undefined && { clinicalHistory: data.clinicalHistory }),
-        ...(data.symptoms !== undefined && { symptoms: data.symptoms }),
-        ...(data.examinationFindings !== undefined && { examinationFindings: data.examinationFindings }),
-        ...(data.investigationDetails !== undefined && {
-          investigationDetails: data.investigationDetails
-            ? (data.investigationDetails as Prisma.InputJsonValue)
-            : Prisma.JsonNull,
-        }),
-        ...(data.treatmentDetails !== undefined && { treatmentDetails: data.treatmentDetails }),
-        ...(data.status !== undefined && { status: data.status as AdmissionStatus }),
-      },
+    const resolvedDoctor = data.consultantId
+      ? await prisma.consultantDoctor.findUnique({ where: { id: data.consultantId } })
+      : null;
+    const resolvedWard = data.wardId
+      ? await prisma.ward.findUnique({ where: { id: data.wardId } })
+      : null;
+    const resolvedBed = data.bedId
+      ? await prisma.bed.findUnique({ where: { id: data.bedId } })
+      : null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const next = await tx.admission.update({
+        where: { id: admissionId },
+        data: {
+          ...(data.dischargeDate !== undefined && {
+            dischargeDate: data.dischargeDate ? new Date(data.dischargeDate) : null,
+          }),
+          ...(data.primaryDiagnosis !== undefined && { primaryDiagnosis: data.primaryDiagnosis }),
+          ...(data.secondaryDiagnosis !== undefined && { secondaryDiagnosis: data.secondaryDiagnosis }),
+          ...(data.clinicalHistory !== undefined && { clinicalHistory: data.clinicalHistory }),
+          ...(data.symptoms !== undefined && { symptoms: data.symptoms }),
+          ...(data.examinationFindings !== undefined && { examinationFindings: data.examinationFindings }),
+          ...(data.investigationDetails !== undefined && {
+            investigationDetails: data.investigationDetails
+              ? (data.investigationDetails as Prisma.InputJsonValue)
+              : Prisma.JsonNull,
+          }),
+          ...(data.treatmentDetails !== undefined && { treatmentDetails: data.treatmentDetails }),
+          ...(data.departmentId !== undefined && { departmentId: data.departmentId || null }),
+          ...(data.consultantId !== undefined && {
+            consultantId: data.consultantId || null,
+            consultantName:
+              data.consultantName ??
+              (resolvedDoctor ? formatConsultantDisplayName(resolvedDoctor) : null),
+          }),
+          ...(data.diagnosisId !== undefined && { diagnosisId: data.diagnosisId || null }),
+          ...(data.wardId !== undefined && {
+            wardId: data.wardId || null,
+            wardName: data.wardName ?? resolvedWard?.name ?? null,
+          }),
+          ...(data.bedId !== undefined && {
+            bedId: data.bedId || null,
+            bedNumber: data.bedNumber ?? resolvedBed?.bedNumber ?? null,
+          }),
+          ...(data.status !== undefined && { status: data.status as AdmissionStatus }),
+        },
+      });
+
+      // Release previous bed if bed changed or admission discharged
+      if (existing.bedId && (data.bedId !== undefined && data.bedId !== existing.bedId || data.status === "DISCHARGED")) {
+        await tx.bed.update({
+          where: { id: existing.bedId },
+          data: { status: "AVAILABLE" },
+        });
+      }
+      if (data.bedId && data.bedId !== existing.bedId && data.status !== "DISCHARGED") {
+        await tx.bed.update({
+          where: { id: data.bedId },
+          data: { status: "OCCUPIED" },
+        });
+      }
+
+      return next;
     });
 
     await createAuditLog({
@@ -147,6 +196,13 @@ export async function PUT(
       entityId: admissionId,
       metadata: { status: updated.status, updatedFields: Object.keys(data) },
     });
+
+    invalidateCacheTags(
+      CACHE_TAGS.DASHBOARD,
+      CACHE_TAGS.PATIENTS,
+      CACHE_TAGS.MASTER_DATA,
+      CACHE_TAGS.BEDS
+    );
 
     return NextResponse.json({ success: true, admission: updated });
   } catch (error) {

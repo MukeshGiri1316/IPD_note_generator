@@ -50,7 +50,10 @@ const BUILT_IN_TOKEN_METADATA: Record<
   "admission.dischargeDate": { sourceType: "SYSTEM", dataType: "date", wordLimit: 5 },
   "admission.primaryDiagnosis": { sourceType: "SYSTEM", dataType: "text", wordLimit: 25 },
   "admission.secondaryDiagnosis": { sourceType: "SYSTEM", dataType: "text", wordLimit: 25 },
+  "admission.department": { sourceType: "SYSTEM", dataType: "text", wordLimit: 8 },
   "admission.ward": { sourceType: "SYSTEM", dataType: "text", wordLimit: 8 },
+  "admission.bed": { sourceType: "SYSTEM", dataType: "text", wordLimit: 5 },
+  "admission.wardLocation": { sourceType: "SYSTEM", dataType: "text", wordLimit: 10 },
   "admission.unit": { sourceType: "SYSTEM", dataType: "text", wordLimit: 8 },
   "admission.consultant": { sourceType: "SYSTEM", dataType: "text", wordLimit: 12 },
 

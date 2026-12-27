@@ -5,8 +5,10 @@
 export interface DoctorInitialAssessmentInput {
   patientAge: number;
   patientGender: string;
+  departmentName?: string;
   primaryDiagnosis: string;
   secondaryDiagnosis?: string;
+  commonSymptoms?: string[];
   symptoms?: string;
   clinicalHistory?: string;
   examinationFindings?: string;
@@ -62,11 +64,17 @@ export function buildDoctorInitialAssessmentUserPrompt(
     "Generate a complete Doctor Initial Assessment document for the following IPD admission:",
     "",
     `Patient: ${input.patientAge} years old, ${input.patientGender}`,
+    ...(input.departmentName
+      ? [`Clinical Department: ${input.departmentName} (Anchor diagnosis and examination strictly to this department)`]
+      : []),
     `Primary Diagnosis: ${input.primaryDiagnosis}`,
   ];
 
   if (input.secondaryDiagnosis) {
     lines.push(`Secondary Diagnosis: ${input.secondaryDiagnosis}`);
+  }
+  if (input.commonSymptoms && input.commonSymptoms.length > 0) {
+    lines.push(`Department Diagnosis Symptoms: ${input.commonSymptoms.join(", ")}`);
   }
   if (input.symptoms && input.symptoms.trim()) {
     lines.push(`Reported Symptoms: ${input.symptoms.trim()}`);

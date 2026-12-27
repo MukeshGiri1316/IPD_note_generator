@@ -461,13 +461,14 @@ export function renderDoctorInitialAssessmentHtml(
           </div>
           <div class="demographic-row">
             <span class="demographic-label">Ward:</span>
-            <div class="demographic-fill" style="flex: 1;"><span class="rough-handwriting">${esc(p.ward || "IPD-Gen")}</span></div>
-            <span class="demographic-label" style="margin-left: 3mm;">Unit:</span>
-            <div class="demographic-fill" style="flex: 1;"><span class="rough-handwriting">${esc(p.unit || "Unit-I")}</span></div>
+            <div class="demographic-fill" style="flex: 1;"><span class="rough-handwriting">${esc(p.ward ? (p.bed ? `${p.ward} / ${p.bed}` : p.ward) : "IPD-Gen")}</span></div>
+            <span class="demographic-label" style="margin-left: 3mm;">Dept / Unit:</span>
+            <div class="demographic-fill" style="flex: 1;"><span class="rough-handwriting">${esc(p.department || p.unit || "Unit-I")}</span></div>
           </div>
-          <div class="demographic-row">
-            <span class="demographic-label">Counsultant:</span>
-            <div class="demographic-fill"><span class="rough-handwriting">${esc(p.consultant || "Dr. Medical Specialist")}</span></div>
+          <div class="demographic-row" style="align-items: flex-end;">
+            <span class="demographic-label">Consultant:</span>
+            <div class="demographic-fill" style="flex: 1;"><span class="rough-handwriting">${esc(p.consultant || "Dr. Medical Specialist")}</span></div>
+            ${p.consultantSignatureUrl ? `<img src="${esc(p.consultantSignatureUrl)}" alt="Signature" style="max-height: 9mm; max-width: 24mm; object-fit: contain; margin-left: 2mm;" />` : ""}
           </div>
         </div>
 

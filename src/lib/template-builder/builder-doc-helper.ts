@@ -1,6 +1,7 @@
 import { BuilderComponent, BuilderPage } from "@/types/template-builder";
 import { getTemplateTokenBindings } from "@/lib/tokens/token-service";
 import { resolveSystemTokensForAdmission } from "@/lib/ai/generate-builder-note";
+import { resolveConsultantSignatureForDocument } from "@/lib/hospital/admission-context";
 
 /**
  * Extracts normalized BuilderPage[] preferring the live saved TemplatePage /
@@ -88,7 +89,14 @@ export function isVisualBuilderTemplate(template: {
  */
 export async function buildBuilderDataDictionary(
   templateId: string,
-  admission: Parameters<typeof resolveSystemTokensForAdmission>[0],
+  admission: Parameters<typeof resolveSystemTokensForAdmission>[0] & {
+    consultant?: {
+      id: string;
+      name: string;
+      qualification?: string | null;
+      signatureUrl?: string | null;
+    } | null;
+  },
   values?: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const bindings = await getTemplateTokenBindings(templateId);
@@ -102,5 +110,25 @@ export async function buildBuilderDataDictionary(
       }
     }
   }
+
+  // Always resolve the signature matching whichever consultant doctor name appears in the document
+  const docConsultantText =
+    typeof merged["admission.consultant"] === "string"
+      ? merged["admission.consultant"]
+      : undefined;
+
+  if (!merged["signature.consultant"] || docConsultantText) {
+    const resolvedSig = await resolveConsultantSignatureForDocument({
+      linkedConsultant: admission.consultant || null,
+      documentConsultantName: docConsultantText,
+    });
+    if (resolvedSig.consultantName && !merged["admission.consultant"]) {
+      merged["admission.consultant"] = resolvedSig.consultantName;
+    }
+    if (resolvedSig.signatureUrl && !values?.["signature.consultant"]) {
+      merged["signature.consultant"] = resolvedSig.signatureUrl;
+    }
+  }
+
   return merged;
 }

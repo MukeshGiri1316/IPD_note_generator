@@ -620,10 +620,33 @@ function renderComponentHtml(
     case "signature": {
       const label = p.label || "";
       const role = p.signerRole || "";
-      const name = p.signerName || label || "Doctor Signature";
+      const isResidentSlot =
+        comp.dataBinding?.field === "signature.resident" ||
+        role.toLowerCase().includes("resident") ||
+        (comp.name || "").toLowerCase().includes("resident");
+      const fallbackAutoField = isResidentSlot
+        ? "signature.resident"
+        : "signature.consultant";
+      const resolvedConsultantName =
+        typeof dataDictionary["admission.consultant"] === "string"
+          ? dataDictionary["admission.consultant"]
+          : "";
+      const rawName = p.signerName || label || "";
+      const name =
+        !isResidentSlot &&
+        (!rawName ||
+          rawName === "Doctor Signature" ||
+          rawName === "Signature" ||
+          rawName === "Consultant Signature") &&
+        resolvedConsultantName
+          ? resolvedConsultantName
+          : rawName || "Doctor Signature";
+
       let sigUrl = p.signatureUrl || p.url || comp.asset?.secureUrl || "";
       if (comp.dataBinding?.isDynamic && comp.dataBinding.field) {
         sigUrl = resolveFieldValue(comp.dataBinding.field, dataDictionary, sigUrl);
+      } else if (!sigUrl) {
+        sigUrl = resolveFieldValue(fallbackAutoField, dataDictionary, "");
       }
 
       if (sigUrl) {

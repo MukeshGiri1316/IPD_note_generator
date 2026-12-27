@@ -19,6 +19,13 @@ export const QUERY_KEYS = {
     ["patients", "list", q, page, limit] as const,
   patientDetail: (id: string) => ["patients", "detail", id] as const,
   admissionDetail: (id: string) => ["admissions", "detail", id] as const,
+  masterData: ["hospital", "master-data"] as const,
+  adminDepartments: ["admin", "departments"] as const,
+  adminDoctors: (departmentId = "all") => ["admin", "doctors", departmentId] as const,
+  adminDiagnoses: (departmentId = "all") => ["admin", "diagnoses", departmentId] as const,
+  adminWardLocations: ["admin", "ward-locations"] as const,
+  adminWards: (locationId = "all") => ["admin", "wards", locationId] as const,
+  adminBeds: (wardId = "all") => ["admin", "beds", wardId] as const,
 };
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -192,5 +199,74 @@ export function useAdmissionDetailQuery(admissionId: string) {
     queryFn: () => fetchJson<{ admission: any }>(`/api/admissions/${admissionId}`),
     staleTime: 60 * 1000,
     enabled: Boolean(admissionId),
+  });
+}
+
+export function useMasterDataQuery() {
+  return useQuery({
+    queryKey: QUERY_KEYS.masterData,
+    queryFn: () =>
+      fetchJson<{
+        departments: any[];
+        doctors: any[];
+        diagnoses: any[];
+        wardLocations: any[];
+        wards: any[];
+        beds: any[];
+      }>("/api/master-data"),
+    staleTime: 5 * 60 * 1000,
+    gcTime: 20 * 60 * 1000,
+  });
+}
+
+export function useAdminDepartmentsQuery() {
+  return useQuery({
+    queryKey: QUERY_KEYS.adminDepartments,
+    queryFn: () => fetchJson<{ departments: any[] }>("/api/admin/departments"),
+    staleTime: 2 * 60 * 1000,
+  });
+}
+
+export function useAdminDoctorsQuery(departmentId?: string) {
+  const qs = departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : "";
+  return useQuery({
+    queryKey: QUERY_KEYS.adminDoctors(departmentId || "all"),
+    queryFn: () => fetchJson<{ doctors: any[] }>(`/api/admin/doctors${qs}`),
+    staleTime: 2 * 60 * 1000,
+  });
+}
+
+export function useAdminDiagnosesQuery(departmentId?: string) {
+  const qs = departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : "";
+  return useQuery({
+    queryKey: QUERY_KEYS.adminDiagnoses(departmentId || "all"),
+    queryFn: () => fetchJson<{ diagnoses: any[] }>(`/api/admin/diagnoses${qs}`),
+    staleTime: 2 * 60 * 1000,
+  });
+}
+
+export function useAdminWardLocationsQuery() {
+  return useQuery({
+    queryKey: QUERY_KEYS.adminWardLocations,
+    queryFn: () => fetchJson<{ locations: any[] }>("/api/admin/ward-locations"),
+    staleTime: 2 * 60 * 1000,
+  });
+}
+
+export function useAdminWardsQuery(locationId?: string) {
+  const qs = locationId ? `?locationId=${encodeURIComponent(locationId)}` : "";
+  return useQuery({
+    queryKey: QUERY_KEYS.adminWards(locationId || "all"),
+    queryFn: () => fetchJson<{ wards: any[] }>(`/api/admin/wards${qs}`),
+    staleTime: 2 * 60 * 1000,
+  });
+}
+
+export function useAdminBedsQuery(wardId?: string) {
+  const qs = wardId ? `?wardId=${encodeURIComponent(wardId)}` : "";
+  return useQuery({
+    queryKey: QUERY_KEYS.adminBeds(wardId || "all"),
+    queryFn: () => fetchJson<{ beds: any[] }>(`/api/admin/beds${qs}`),
+    staleTime: 2 * 60 * 1000,
   });
 }

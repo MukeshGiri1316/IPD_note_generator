@@ -346,20 +346,29 @@ export default function DoctorInitialAssessmentTemplate({
             <div style={dottedInputRowStyle}>
               <span style={inputLabelStyle}>Ward:</span>
               <div style={{ ...dottedLineFillStyle, flex: "1" }}>
-                <span style={roughHandwritingStyle}>{p.ward || "IPD-Gen"}</span>
+                <span style={roughHandwritingStyle}>
+                  {p.ward ? (p.bed ? `${p.ward} / ${p.bed}` : p.ward) : "IPD-Gen"}
+                </span>
               </div>
-              <span style={{ ...inputLabelStyle, marginLeft: "3mm" }}>Unit:</span>
+              <span style={{ ...inputLabelStyle, marginLeft: "3mm" }}>Dept / Unit:</span>
               <div style={{ ...dottedLineFillStyle, flex: "1" }}>
-                <span style={roughHandwritingStyle}>{p.unit || "Unit-I"}</span>
+                <span style={roughHandwritingStyle}>{p.department || p.unit || "Unit-I"}</span>
               </div>
             </div>
 
-            {/* Row 5: Consultant */}
-            <div style={dottedInputRowStyle}>
-              <span style={inputLabelStyle}>Counsultant:</span>
-              <div style={dottedLineFillStyle}>
+            {/* Row 5: Consultant + Signature */}
+            <div style={{ ...dottedInputRowStyle, alignItems: "flex-end" }}>
+              <span style={inputLabelStyle}>Consultant:</span>
+              <div style={{ ...dottedLineFillStyle, flex: "1" }}>
                 <span style={roughHandwritingStyle}>{p.consultant || "Dr. Medical Specialist"}</span>
               </div>
+              {p.consultantSignatureUrl && (
+                <img
+                  src={p.consultantSignatureUrl}
+                  alt="Consultant Signature"
+                  style={{ maxHeight: "9mm", maxWidth: "24mm", objectFit: "contain", marginLeft: "2mm" }}
+                />
+              )}
             </div>
           </div>
         </div>

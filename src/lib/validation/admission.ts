@@ -12,6 +12,14 @@ export const AdmissionCreateSchema = z.object({
   examinationFindings: z.string().optional().nullable(),
   investigationDetails: z.record(z.string(), z.unknown()).optional().nullable(),
   treatmentDetails: z.string().optional().nullable(),
+  departmentId: z.string().optional().nullable(),
+  consultantId: z.string().optional().nullable(),
+  diagnosisId: z.string().optional().nullable(),
+  wardId: z.string().optional().nullable(),
+  bedId: z.string().optional().nullable(),
+  consultantName: z.string().optional().nullable(),
+  wardName: z.string().optional().nullable(),
+  bedNumber: z.string().optional().nullable(),
 });
 
 export type AdmissionCreateInput = z.infer<typeof AdmissionCreateSchema>;
@@ -25,6 +33,14 @@ export const AdmissionUpdateSchema = z.object({
   examinationFindings: z.string().optional().nullable(),
   investigationDetails: z.record(z.string(), z.unknown()).optional().nullable(),
   treatmentDetails: z.string().optional().nullable(),
+  departmentId: z.string().optional().nullable(),
+  consultantId: z.string().optional().nullable(),
+  diagnosisId: z.string().optional().nullable(),
+  wardId: z.string().optional().nullable(),
+  bedId: z.string().optional().nullable(),
+  consultantName: z.string().optional().nullable(),
+  wardName: z.string().optional().nullable(),
+  bedNumber: z.string().optional().nullable(),
   status: z.enum(["ACTIVE", "DISCHARGED", "TRANSFERRED"]).optional(),
 });
 

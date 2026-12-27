@@ -5,6 +5,13 @@ import {
   formatPatientClinicalContext,
 } from "./prompt-service";
 import { buildDataDictionaryFromPatientRecord } from "@/lib/template-builder/data-resolver";
+import { ADMISSION_FULL_INCLUDE } from "@/lib/hospital/admission-context";
+import {
+  buildClinicalCacheKey,
+  buildProtocolNoteFromDiagnosis,
+  getCachedClinicalGeneration,
+  setCachedClinicalGeneration,
+} from "./diagnosis-protocol";
 import { DynamicTokenDTO } from "@/types/template-builder";
 
 function cleanJsonString(str: string): string {
@@ -130,16 +137,18 @@ export async function generateNoteForBuilderTemplate(params: {
   templateId: string;
   admissionId: string;
   customInstruction?: string;
+  mode?: "ai" | "protocol";
 }): Promise<{
   contentDictionary: Record<string, unknown>;
   aiContent: Record<string, unknown>;
   systemContent: Record<string, unknown>;
   aiTokens: DynamicTokenDTO[];
   systemTokens: DynamicTokenDTO[];
+  generationSource?: "ai" | "cache" | "protocol";
 }> {
   const admission = await prisma.admission.findUnique({
     where: { id: params.admissionId },
-    include: { patient: true },
+    include: ADMISSION_FULL_INCLUDE,
   });
 
   if (!admission) {
@@ -155,22 +164,62 @@ export async function generateNoteForBuilderTemplate(params: {
 
   const systemContent = resolveSystemTokensForAdmission(admission, assembled.systemTokens);
   const aiContent: Record<string, unknown> = {};
+  let generationSource: "ai" | "cache" | "protocol" = "ai";
 
-  if (assembled.aiTokens.length > 0) {
-    const rawResponse = await completeChat({
-      systemPrompt: assembled.systemPrompt,
-      userPrompt: assembled.userPrompt,
-      jsonMode: true,
-      temperature: assembled.baseConfig.temperature ?? 0.35,
-      maxTokens: assembled.baseConfig.maxTokens ?? 3000,
+  if (params.mode === "protocol" && assembled.aiTokens.length > 0) {
+    const proto = buildProtocolNoteFromDiagnosis({
+      diagnosis: {
+        name: admission.diagnosis?.name || admission.primaryDiagnosis,
+        icdCode: admission.diagnosis?.icdCode,
+        departmentName: admission.department?.name,
+        commonSymptoms: Array.isArray(admission.diagnosis?.commonSymptoms)
+          ? (admission.diagnosis?.commonSymptoms as string[])
+          : [],
+        typicalFindings: admission.diagnosis?.typicalFindings,
+        typicalTreatment: admission.diagnosis?.typicalTreatment,
+        clinicalSummaryTemplate: admission.diagnosis?.clinicalSummaryTemplate,
+        defaultSecondary: admission.diagnosis?.defaultSecondary,
+      },
+      admission,
+      templateSlug: params.templateId,
+      aiTokens: assembled.aiTokens,
+    });
+    Object.assign(aiContent, proto);
+    generationSource = "protocol";
+  } else if (assembled.aiTokens.length > 0) {
+    const cacheKey = buildClinicalCacheKey({
+      templateKey: `builder:${params.templateId}`,
+      departmentName: admission.department?.name,
+      diagnosisName: admission.primaryDiagnosis,
+      symptoms: admission.symptoms,
+      patientGender: admission.patient.gender,
+      age: admission.patient.age,
     });
 
-    const parsed = parseJsonObjectLenient(rawResponse);
+    const cached = !params.customInstruction ? getCachedClinicalGeneration(cacheKey) : null;
+
+    let parsed: Record<string, unknown>;
+    if (cached) {
+      parsed = cached;
+      generationSource = "cache";
+    } else {
+      const rawResponse = await completeChat({
+        systemPrompt: assembled.systemPrompt,
+        userPrompt: assembled.userPrompt,
+        jsonMode: true,
+        temperature: assembled.baseConfig.temperature ?? 0.35,
+        maxTokens: assembled.baseConfig.maxTokens ?? 3000,
+      });
+
+      parsed = parseJsonObjectLenient(rawResponse);
+      if (!params.customInstruction && Object.keys(parsed).length > 0) {
+        setCachedClinicalGeneration(cacheKey, parsed);
+      }
+    }
 
     for (const token of assembled.aiTokens) {
       let value = parsed[token.key];
 
-      // Check flat fallback key if LLM omitted prefix (e.g., "chiefComplaints" instead of "clinical.chiefComplaints")
       if (value === undefined && token.key.includes(".")) {
         const shortKey = token.key.split(".").pop() || "";
         if (parsed[shortKey] !== undefined) {
@@ -204,6 +253,7 @@ export async function generateNoteForBuilderTemplate(params: {
     systemContent,
     aiTokens: assembled.aiTokens,
     systemTokens: assembled.systemTokens,
+    generationSource,
   };
 }
 
@@ -219,7 +269,7 @@ export async function regenerateTokenForBuilderTemplate(params: {
 }): Promise<string> {
   const admission = await prisma.admission.findUnique({
     where: { id: params.admissionId },
-    include: { patient: true },
+    include: ADMISSION_FULL_INCLUDE,
   });
 
   if (!admission) {

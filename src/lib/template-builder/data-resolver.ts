@@ -18,7 +18,10 @@ export const SAMPLE_PREVIEW_DATA: Record<string, unknown> = {
   "admission.dischargeDate": "20-Nov-2026",
   "admission.primaryDiagnosis": "Acute Appendicitis with Localized Peritonitis",
   "admission.secondaryDiagnosis": "Essential Hypertension (Grade I)",
+  "admission.department": "General Surgery",
   "admission.ward": "Surgical Ward - 3rd Floor",
+  "admission.bed": "B-304",
+  "admission.wardLocation": "3rd Floor, Main Block",
   "admission.unit": "General Surgery Unit-II",
   "admission.consultant": "Dr. A. K. Verma, MS, MCh (Surgical Onco)",
 
@@ -91,7 +94,13 @@ export function buildDataDictionaryFromPatientRecord(data: {
     dischargeDate?: string | Date | null;
     primaryDiagnosis: string;
     secondaryDiagnosis?: string | null;
-    ward?: string | null;
+    department?: { name: string } | null;
+    consultant?: { name: string; qualification?: string | null; signatureUrl?: string | null } | null;
+    consultantName?: string | null;
+    ward?: { name: string; location?: { name: string } | null } | string | null;
+    wardName?: string | null;
+    bed?: { bedNumber: string } | null;
+    bedNumber?: string | null;
     unit?: string | null;
     treatmentDetails?: string | null;
     clinicalHistory?: string | null;
@@ -117,6 +126,22 @@ export function buildDataDictionaryFromPatientRecord(data: {
     return isNaN(date.getTime()) ? String(d) : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
   };
 
+  const wardObj = typeof a.ward === "object" && a.ward !== null ? a.ward : null;
+  const wardLabel =
+    wardObj?.name ||
+    (typeof a.ward === "string" ? a.ward : "") ||
+    a.wardName ||
+    "IPD General Ward";
+  const bedLabel = a.bed?.bedNumber || a.bedNumber || "";
+  const wardLocLabel = wardObj?.location?.name || "";
+  const deptLabel = a.department?.name || a.unit || "General Medicine";
+  const consultantLabel = a.consultant?.name
+    ? a.consultant.qualification
+      ? `${a.consultant.name}, ${a.consultant.qualification}`
+      : a.consultant.name
+    : a.consultantName || "Dr. Treating Consultant";
+  const consultantSigUrl = a.consultant?.signatureUrl || "";
+
   return {
     "patient.name": p.name || "",
     "patient.patientNumber": p.patientNumber || "",
@@ -130,9 +155,12 @@ export function buildDataDictionaryFromPatientRecord(data: {
     "admission.dischargeDate": formatDate(a.dischargeDate),
     "admission.primaryDiagnosis": a.primaryDiagnosis || "",
     "admission.secondaryDiagnosis": a.secondaryDiagnosis || "",
-    "admission.ward": a.ward || "IPD General Ward",
-    "admission.unit": a.unit || "Unit-I",
-    "admission.consultant": "Dr. Treating Consultant",
+    "admission.department": deptLabel,
+    "admission.ward": bedLabel ? `${wardLabel} / Bed ${bedLabel}` : wardLabel,
+    "admission.bed": bedLabel,
+    "admission.wardLocation": wardLocLabel,
+    "admission.unit": deptLabel,
+    "admission.consultant": consultantLabel,
 
     "clinical.chiefComplaints": c.chiefComplaints || a.symptoms || "",
     "clinical.hopi": c.hopi || c.clinicalHistory || a.clinicalHistory || "",
@@ -156,7 +184,7 @@ export function buildDataDictionaryFromPatientRecord(data: {
     "hospital.address": h.address || "123 Medical Road, City — Phone: 0123-456789",
     "hospital.logo": h.logoUrl || "",
 
-    "signature.consultant": "",
+    "signature.consultant": consultantSigUrl,
     "signature.resident": "",
 
     "list.medications": SAMPLE_PREVIEW_DATA["list.medications"],

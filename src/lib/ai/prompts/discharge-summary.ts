@@ -5,8 +5,10 @@
 export interface DischargeSummaryInput {
   patientAge: number;
   patientGender: string;
+  departmentName?: string;
   primaryDiagnosis: string;
   secondaryDiagnosis?: string;
+  commonSymptoms?: string[];
   symptoms?: string;
   clinicalHistory?: string;
   examinationFindings?: string;
@@ -43,11 +45,17 @@ export function buildUserPrompt(input: DischargeSummaryInput): string {
     "Generate a complete, professionally drafted IPD Discharge Summary for the following patient:",
     "",
     `Patient: ${input.patientAge} years old, ${input.patientGender}`,
+    ...(input.departmentName
+      ? [`Clinical Department: ${input.departmentName} (Stay strictly within this specialty & diagnosis)`]
+      : []),
     `Primary Diagnosis: ${input.primaryDiagnosis}`,
   ];
 
   if (input.secondaryDiagnosis) {
     parts.push(`Secondary Diagnosis / Comorbidities: ${input.secondaryDiagnosis}`);
+  }
+  if (input.commonSymptoms && input.commonSymptoms.length > 0) {
+    parts.push(`Department Diagnosis Symptoms: ${input.commonSymptoms.join(", ")}`);
   }
   if (input.symptoms && input.symptoms.trim()) {
     parts.push(`User-Provided Symptoms: ${input.symptoms.trim()}`);

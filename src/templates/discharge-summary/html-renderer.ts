@@ -201,6 +201,15 @@ export function renderDischargeSummaryHtml(
         <td class="colon">:</td>
         <td class="value">${formatDynamic(p.dischargeDate || "—")}</td>
       </tr>
+      ${(p.department || p.ward || p.consultant) ? `
+      <tr>
+        <td class="label">Department / Ward</td>
+        <td class="colon">:</td>
+        <td class="value">${formatDynamic([p.department, p.ward ? (p.bed ? `${p.ward} (${p.bed})` : p.ward) : ""].filter(Boolean).join(" — ") || "—")}</td>
+        <td class="label">Consultant</td>
+        <td class="colon">:</td>
+        <td class="value">${formatDynamic(p.consultant || "—")}</td>
+      </tr>` : ""}
       <tr>
         <td class="label">Diagnosis</td>
         <td class="colon">:</td>
@@ -219,12 +228,16 @@ export function renderDischargeSummaryHtml(
     <!-- Footer -->
     <div class="footer">
       <div class="sig-block">
+        <div style="height: 14mm;"></div>
         <div class="sig-line"></div>
         <p class="sig-label">Treating Doctor</p>
       </div>
       <div class="sig-block">
+        <div style="height: 14mm; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 1mm;">
+          ${p.consultantSignatureUrl ? `<img src="${esc(p.consultantSignatureUrl)}" alt="Consultant Signature" style="max-height: 13mm; max-width: 45mm; object-fit: contain;" />` : ""}
+        </div>
         <div class="sig-line"></div>
-        <p class="sig-label">Consultant</p>
+        <p class="sig-label">${p.consultant ? esc(p.consultant) : "Consultant"}</p>
       </div>
     </div>
 

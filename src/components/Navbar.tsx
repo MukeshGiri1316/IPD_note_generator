@@ -20,6 +20,10 @@ import {
   HiOutlineTag,
   HiOutlineSparkles,
   HiOutlinePencilSquare,
+  HiOutlineBriefcase,
+  HiOutlineUserGroup,
+  HiOutlineClipboardDocumentList,
+  HiOutlineMapPin,
 } from "react-icons/hi2";
 
 interface UserInfo {
@@ -80,6 +84,10 @@ export default function Navbar() {
     { href: "/admin/tokens", label: "Dynamic Tokens", icon: HiOutlineTag },
     { href: "/admin/prompts", label: "AI Prompts", icon: HiOutlineSparkles },
     { href: "/admin/fonts", label: "Fonts & Writing", icon: HiOutlinePencilSquare },
+    { href: "/admin/departments", label: "Departments", icon: HiOutlineBriefcase },
+    { href: "/admin/doctors", label: "Consultants", icon: HiOutlineUserGroup },
+    { href: "/admin/diagnoses", label: "Diagnoses", icon: HiOutlineClipboardDocumentList },
+    { href: "/admin/wards", label: "Wards & Beds", icon: HiOutlineMapPin },
     { href: "/lab-generator", label: "Lab Generator", icon: HiOutlineBeaker },
   ];
 

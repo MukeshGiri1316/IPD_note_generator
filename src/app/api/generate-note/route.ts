@@ -8,6 +8,13 @@ import {
 } from "@/lib/ai/generate-note";
 import { generateNoteForBuilderTemplate } from "@/lib/ai/generate-builder-note";
 import { isVisualBuilderTemplate } from "@/lib/template-builder/builder-doc-helper";
+import { ADMISSION_FULL_INCLUDE } from "@/lib/hospital/admission-context";
+import {
+  buildClinicalCacheKey,
+  buildProtocolNoteFromDiagnosis,
+  getCachedClinicalGeneration,
+  setCachedClinicalGeneration,
+} from "@/lib/ai/diagnosis-protocol";
 import { DischargeSummaryInput } from "@/lib/ai/prompts/discharge-summary";
 import { DoctorInitialAssessmentInput } from "@/lib/ai/prompts/doctor-initial-assessment";
 
@@ -20,7 +27,14 @@ export async function POST(request: NextRequest) {
       templateSlug = "discharge-summary",
       templateId,
       customInstruction,
-    } = body;
+      mode = "ai",
+    } = body as {
+      admissionId?: string;
+      templateSlug?: string;
+      templateId?: string;
+      customInstruction?: string;
+      mode?: "ai" | "protocol";
+    };
 
     if (!admissionId) {
       return NextResponse.json({ error: "admissionId is required" }, { status: 400 });
@@ -28,7 +42,7 @@ export async function POST(request: NextRequest) {
 
     const admission = await prisma.admission.findUnique({
       where: { id: admissionId },
-      include: { patient: true },
+      include: ADMISSION_FULL_INCLUDE,
     });
 
     if (!admission) {
@@ -50,6 +64,7 @@ export async function POST(request: NextRequest) {
           templateId: builderTemplate.id,
           admissionId,
           customInstruction,
+          mode,
         });
 
         await createAuditLog({
@@ -62,12 +77,14 @@ export async function POST(request: NextRequest) {
             templateName: builderTemplate.name,
             aiTokenCount: result.aiTokens.length,
             systemTokenCount: result.systemTokens.length,
+            generationSource: result.generationSource || mode,
           },
         });
 
         return NextResponse.json({
           success: true,
           isBuilderTemplate: true,
+          generationSource: result.generationSource || "ai",
           content: result.contentDictionary,
           aiContent: result.aiContent,
           systemContent: result.systemContent,
@@ -80,42 +97,99 @@ export async function POST(request: NextRequest) {
     }
 
     const isDoctorAssessment = templateSlug === "doctor-initial-assessment";
+    const boundCommonSymptoms = Array.isArray(admission.diagnosis?.commonSymptoms)
+      ? (admission.diagnosis?.commonSymptoms as string[])
+      : undefined;
 
     let generated: Record<string, string>;
+    let generationSource: "ai" | "cache" | "protocol" = "ai";
 
-    if (isDoctorAssessment) {
-      const assessmentInput: DoctorInitialAssessmentInput = {
-        patientAge: admission.patient.age,
-        patientGender: admission.patient.gender,
-        primaryDiagnosis: admission.primaryDiagnosis,
-        secondaryDiagnosis: admission.secondaryDiagnosis || undefined,
-        symptoms: admission.symptoms || undefined,
-        clinicalHistory: admission.clinicalHistory || undefined,
-        examinationFindings: admission.examinationFindings || undefined,
-        investigationDetails: (admission.investigationDetails as Record<string, unknown>) || undefined,
-        treatmentDetails: admission.treatmentDetails || undefined,
-        admissionDate: admission.admissionDate.toISOString().split("T")[0],
-      };
-
-      const result = await generateDoctorInitialAssessment(assessmentInput);
-      generated = result as Record<string, string>;
+    if (mode === "protocol") {
+      generated = buildProtocolNoteFromDiagnosis({
+        diagnosis: {
+          name: admission.diagnosis?.name || admission.primaryDiagnosis,
+          icdCode: admission.diagnosis?.icdCode,
+          departmentName: admission.department?.name,
+          commonSymptoms: boundCommonSymptoms || [],
+          typicalFindings: admission.diagnosis?.typicalFindings,
+          typicalTreatment: admission.diagnosis?.typicalTreatment,
+          clinicalSummaryTemplate: admission.diagnosis?.clinicalSummaryTemplate,
+          defaultSecondary: admission.diagnosis?.defaultSecondary,
+        },
+        admission,
+        templateSlug,
+      });
+      generationSource = "protocol";
     } else {
-      const aiInput: DischargeSummaryInput = {
-        patientAge: admission.patient.age,
+      const cacheKey = buildClinicalCacheKey({
+        templateKey: templateSlug,
+        departmentName: admission.department?.name,
+        diagnosisName: admission.primaryDiagnosis,
+        symptoms: admission.symptoms,
         patientGender: admission.patient.gender,
-        primaryDiagnosis: admission.primaryDiagnosis,
-        secondaryDiagnosis: admission.secondaryDiagnosis || undefined,
-        symptoms: admission.symptoms || undefined,
-        clinicalHistory: admission.clinicalHistory || undefined,
-        examinationFindings: admission.examinationFindings || undefined,
-        investigationDetails: (admission.investigationDetails as Record<string, unknown>) || undefined,
-        treatmentDetails: admission.treatmentDetails || undefined,
-        admissionDate: admission.admissionDate.toISOString().split("T")[0],
-        dischargeDate: admission.dischargeDate ? admission.dischargeDate.toISOString().split("T")[0] : undefined,
-      };
+        age: admission.patient.age,
+      });
+      const cached = !customInstruction ? getCachedClinicalGeneration(cacheKey) : null;
 
-      const result = await generateDischargeSummary(aiInput);
-      generated = result as Record<string, string>;
+      if (cached) {
+        generated = cached as Record<string, string>;
+        generationSource = "cache";
+      } else if (isDoctorAssessment) {
+        const assessmentInput: DoctorInitialAssessmentInput = {
+          patientAge: admission.patient.age,
+          patientGender: admission.patient.gender,
+          departmentName: admission.department?.name || undefined,
+          primaryDiagnosis: admission.primaryDiagnosis,
+          secondaryDiagnosis: admission.secondaryDiagnosis || undefined,
+          commonSymptoms: boundCommonSymptoms,
+          symptoms: admission.symptoms || undefined,
+          clinicalHistory: admission.clinicalHistory || undefined,
+          examinationFindings:
+            admission.examinationFindings ||
+            admission.diagnosis?.typicalFindings ||
+            undefined,
+          investigationDetails:
+            (admission.investigationDetails as Record<string, unknown>) || undefined,
+          treatmentDetails:
+            admission.treatmentDetails ||
+            admission.diagnosis?.typicalTreatment ||
+            undefined,
+          admissionDate: admission.admissionDate.toISOString().split("T")[0],
+        };
+
+        const result = await generateDoctorInitialAssessment(assessmentInput);
+        generated = result as Record<string, string>;
+        setCachedClinicalGeneration(cacheKey, generated);
+      } else {
+        const aiInput: DischargeSummaryInput = {
+          patientAge: admission.patient.age,
+          patientGender: admission.patient.gender,
+          departmentName: admission.department?.name || undefined,
+          primaryDiagnosis: admission.primaryDiagnosis,
+          secondaryDiagnosis: admission.secondaryDiagnosis || undefined,
+          commonSymptoms: boundCommonSymptoms,
+          symptoms: admission.symptoms || undefined,
+          clinicalHistory: admission.clinicalHistory || undefined,
+          examinationFindings:
+            admission.examinationFindings ||
+            admission.diagnosis?.typicalFindings ||
+            undefined,
+          investigationDetails:
+            (admission.investigationDetails as Record<string, unknown>) || undefined,
+          treatmentDetails:
+            admission.treatmentDetails ||
+            admission.diagnosis?.typicalTreatment ||
+            undefined,
+          admissionDate: admission.admissionDate.toISOString().split("T")[0],
+          dischargeDate: admission.dischargeDate
+            ? admission.dischargeDate.toISOString().split("T")[0]
+            : undefined,
+        };
+
+        const result = await generateDischargeSummary(aiInput);
+        generated = result as Record<string, string>;
+        setCachedClinicalGeneration(cacheKey, generated);
+      }
     }
 
     await createAuditLog({
@@ -123,11 +197,12 @@ export async function POST(request: NextRequest) {
       action: "AI_NOTE_GENERATED",
       entityType: "Admission",
       entityId: admissionId,
-      metadata: { templateKey: templateSlug },
+      metadata: { templateKey: templateSlug, generationSource },
     });
 
     return NextResponse.json({
       success: true,
+      generationSource,
       content: generated,
     });
   } catch (error) {

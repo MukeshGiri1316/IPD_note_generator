@@ -11,6 +11,12 @@ export const CACHE_TAGS = {
   SAVED_COMPONENTS: "saved-components",
   PATIENTS: "patients-list",
   DOCUMENTS: "documents-list",
+  MASTER_DATA: "hospital-master-data",
+  DEPARTMENTS: "hospital-departments",
+  DOCTORS: "hospital-doctors",
+  DIAGNOSES: "hospital-diagnoses",
+  WARDS: "hospital-wards",
+  BEDS: "hospital-beds",
 } as const;
 
 export function invalidateCacheTags(...tags: string[]) {

@@ -5,6 +5,7 @@ import { createAuditLog } from "@/lib/audit";
 import { regenerateSection } from "@/lib/ai/generate-note";
 import { regenerateTokenForBuilderTemplate } from "@/lib/ai/generate-builder-note";
 import { isVisualBuilderTemplate } from "@/lib/template-builder/builder-doc-helper";
+import { ADMISSION_FULL_INCLUDE } from "@/lib/hospital/admission-context";
 import { DischargeSummaryInput } from "@/lib/ai/prompts/discharge-summary";
 import { DoctorInitialAssessmentInput } from "@/lib/ai/prompts/doctor-initial-assessment";
 
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
 
     const admission = await prisma.admission.findUnique({
       where: { id: admissionId },
-      include: { patient: true },
+      include: ADMISSION_FULL_INCLUDE,
     });
 
     if (!admission) {
@@ -79,30 +80,37 @@ export async function POST(request: NextRequest) {
     }
 
     const isDoctorAssessment = templateSlug === "doctor-initial-assessment";
+    const boundSymptoms = Array.isArray(admission.diagnosis?.commonSymptoms)
+      ? (admission.diagnosis?.commonSymptoms as string[])
+      : undefined;
 
     const aiInput: DischargeSummaryInput | DoctorInitialAssessmentInput = isDoctorAssessment
       ? {
           patientAge: admission.patient.age,
           patientGender: admission.patient.gender,
+          departmentName: admission.department?.name || undefined,
           primaryDiagnosis: admission.primaryDiagnosis,
           secondaryDiagnosis: admission.secondaryDiagnosis || undefined,
+          commonSymptoms: boundSymptoms,
           symptoms: admission.symptoms || undefined,
           clinicalHistory: admission.clinicalHistory || undefined,
-          examinationFindings: admission.examinationFindings || undefined,
+          examinationFindings: admission.examinationFindings || admission.diagnosis?.typicalFindings || undefined,
           investigationDetails: (admission.investigationDetails as Record<string, unknown>) || undefined,
-          treatmentDetails: admission.treatmentDetails || undefined,
+          treatmentDetails: admission.treatmentDetails || admission.diagnosis?.typicalTreatment || undefined,
           admissionDate: admission.admissionDate.toISOString().split("T")[0],
         }
       : {
           patientAge: admission.patient.age,
           patientGender: admission.patient.gender,
+          departmentName: admission.department?.name || undefined,
           primaryDiagnosis: admission.primaryDiagnosis,
           secondaryDiagnosis: admission.secondaryDiagnosis || undefined,
+          commonSymptoms: boundSymptoms,
           symptoms: admission.symptoms || undefined,
           clinicalHistory: admission.clinicalHistory || undefined,
-          examinationFindings: admission.examinationFindings || undefined,
+          examinationFindings: admission.examinationFindings || admission.diagnosis?.typicalFindings || undefined,
           investigationDetails: (admission.investigationDetails as Record<string, unknown>) || undefined,
-          treatmentDetails: admission.treatmentDetails || undefined,
+          treatmentDetails: admission.treatmentDetails || admission.diagnosis?.typicalTreatment || undefined,
           admissionDate: admission.admissionDate.toISOString().split("T")[0],
           dischargeDate: admission.dischargeDate ? admission.dischargeDate.toISOString().split("T")[0] : undefined,
         };

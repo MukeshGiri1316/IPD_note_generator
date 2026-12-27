@@ -4,6 +4,10 @@ import Navbar from "@/components/Navbar";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { notFound, redirect } from "next/navigation";
+import {
+  ADMISSION_FULL_INCLUDE,
+  formatConsultantDisplayName,
+} from "@/lib/hospital/admission-context";
 
 interface PageProps {
   params: Promise<{ admissionId: string }>;
@@ -21,7 +25,7 @@ export default async function AdmissionDetailPage({ params }: PageProps) {
   const admission = await prisma.admission.findUnique({
     where: { id: admissionId },
     include: {
-      patient: true,
+      ...ADMISSION_FULL_INCLUDE,
       documents: {
         orderBy: { createdAt: "desc" },
         include: {
@@ -117,6 +121,44 @@ export default async function AdmissionDetailPage({ params }: PageProps) {
 
           {/* Clinical info grid */}
           <div className="space-y-4 text-sm">
+            {(admission.department || admission.consultant || admission.consultantName || admission.ward || admission.bed) && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 rounded-lg bg-slate-50 border border-slate-200 p-3.5 text-xs">
+                <div>
+                  <span className="font-semibold text-gray-500 uppercase block">Department</span>
+                  <span className="font-semibold text-gray-900 mt-0.5 block">
+                    {admission.department?.name || "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="font-semibold text-gray-500 uppercase block">Consultant In-Charge</span>
+                  <span className="font-semibold text-gray-900 mt-0.5 block">
+                    {formatConsultantDisplayName(admission.consultant, admission.consultantName)}
+                  </span>
+                  {admission.consultant?.signatureUrl && (
+                    <img
+                      src={admission.consultant.signatureUrl}
+                      alt="Consultant Signature"
+                      className="mt-1 h-7 max-w-[100px] object-contain border border-slate-200 rounded bg-white px-1"
+                    />
+                  )}
+                </div>
+                <div>
+                  <span className="font-semibold text-gray-500 uppercase block">Ward &amp; Bed</span>
+                  <span className="font-semibold text-gray-900 mt-0.5 block">
+                    {admission.ward?.name || admission.wardName || "—"}
+                    {admission.bed?.bedNumber || admission.bedNumber
+                      ? ` / Bed ${admission.bed?.bedNumber || admission.bedNumber}`
+                      : ""}
+                  </span>
+                  {admission.ward?.location?.name && (
+                    <span className="text-[11px] text-gray-500">
+                      {admission.ward.location.name}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div>
               <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider block">
                 Primary Diagnosis

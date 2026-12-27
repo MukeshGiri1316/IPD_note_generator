@@ -456,7 +456,10 @@ export const SUPPORTED_DATA_FIELDS: DataBindingField[] = [
   { key: "admission.dischargeDate", label: "Discharge Date", category: "Admission", description: "Date of discharge", sampleValue: "20-Nov-2026" },
   { key: "admission.primaryDiagnosis", label: "Primary Diagnosis", category: "Admission", description: "Main clinical diagnosis", sampleValue: "Acute Appendicitis with Localized Peritonitis" },
   { key: "admission.secondaryDiagnosis", label: "Secondary Diagnosis", category: "Admission", description: "Secondary comorbidities", sampleValue: "Hypertension (Grade I)" },
+  { key: "admission.department", label: "Department", category: "Admission", description: "Assigned clinical department", sampleValue: "General Surgery" },
   { key: "admission.ward", label: "Ward", category: "Admission", description: "Assigned hospital ward", sampleValue: "Surgical Ward - 3rd Floor" },
+  { key: "admission.bed", label: "Bed Number", category: "Admission", description: "Assigned bed number", sampleValue: "B-304" },
+  { key: "admission.wardLocation", label: "Ward Location", category: "Admission", description: "Floor / wing of assigned ward", sampleValue: "3rd Floor - Wing A" },
   { key: "admission.unit", label: "Unit", category: "Admission", description: "Clinical specialty unit", sampleValue: "General Surgery Unit-II" },
   { key: "admission.consultant", label: "Consultant In-Charge", category: "Admission", description: "Senior treating clinician", sampleValue: "Dr. A. K. Verma, MS, MCh" },
 

@@ -32,8 +32,12 @@ export interface TemplateProps {
     primaryDiagnosis: string;
     secondaryDiagnosis?: string;
     ward?: string;
+    bed?: string;
+    wardLocation?: string;
+    department?: string;
     unit?: string;
     consultant?: string;
+    consultantSignatureUrl?: string;
   };
   generatedContent: Record<string, string>;
   fontOverride?: PreviewFontOverride;

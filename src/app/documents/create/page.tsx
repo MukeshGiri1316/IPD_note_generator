@@ -47,6 +47,33 @@ interface AdmissionDetail {
   symptoms?: string | null;
   examinationFindings?: string | null;
   treatmentDetails?: string | null;
+  consultantName?: string | null;
+  wardName?: string | null;
+  bedNumber?: string | null;
+  department?: { id: string; name: string } | null;
+  consultant?: {
+    id: string;
+    name: string;
+    qualification?: string | null;
+    signatureUrl?: string | null;
+  } | null;
+  diagnosis?: {
+    id: string;
+    name: string;
+    commonSymptoms?: string[] | null;
+    typicalFindings?: string | null;
+    typicalTreatment?: string | null;
+    clinicalSummaryTemplate?: string | null;
+  } | null;
+  ward?: {
+    id: string;
+    name: string;
+    location?: { id: string; name: string } | null;
+  } | null;
+  bed?: {
+    id: string;
+    bedNumber: string;
+  } | null;
   patient: {
     id: string;
     name: string;
@@ -260,8 +287,8 @@ function CreateDocumentContent() {
     }
   }, [admissionDetailError, admission]);
 
-  // Generate full note using AI
-  const handleGenerateNote = async () => {
+  // Generate full note using AI OR Zero-AI Diagnosis Protocol
+  const handleGenerateNote = async (mode: "ai" | "protocol" = "ai") => {
     if (!selectedAdmissionId) return;
 
     try {
@@ -274,6 +301,7 @@ function CreateDocumentContent() {
         body: JSON.stringify({
           admissionId: selectedAdmissionId,
           templateSlug: selectedTemplateSlug,
+          mode,
           ...(selectedBuilderTemplateId ? { templateId: selectedBuilderTemplateId } : {}),
         }),
       });
@@ -296,11 +324,17 @@ function CreateDocumentContent() {
         activeBuilderTemplate?.name ||
         TEMPLATES[selectedTemplateSlug]?.name ||
         "Clinical document";
-      const msg = `${templateName} generated successfully! Review the populated fields below or open Document Preview.`;
+      const sourceNote =
+        data.generationSource === "protocol"
+          ? " (Filled from Diagnosis Protocol — 0 AI tokens)"
+          : data.generationSource === "cache"
+          ? " (Loaded from clinical cache — 0 AI tokens)"
+          : "";
+      const msg = `${templateName} ready${sourceNote}! Review the populated fields below or open Document Preview.`;
       setSuccessBanner(msg);
       feedback.success(msg);
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "Error during AI note generation";
+      const errMsg = err instanceof Error ? err.message : "Error during note generation";
       setGenerationError(errMsg);
       feedback.error(errMsg);
     } finally {
@@ -340,6 +374,12 @@ function CreateDocumentContent() {
     }
   };
 
+  const resolvedConsultantName = admission?.consultant?.name
+    ? admission.consultant.qualification
+      ? `${admission.consultant.name}, ${admission.consultant.qualification}`
+      : admission.consultant.name
+    : admission?.consultantName || undefined;
+
   const templateProps: TemplateProps | null = admission
     ? {
         patientData: {
@@ -354,6 +394,13 @@ function CreateDocumentContent() {
             : undefined,
           primaryDiagnosis: admission.primaryDiagnosis,
           secondaryDiagnosis: admission.secondaryDiagnosis || undefined,
+          department: admission.department?.name || undefined,
+          ward: admission.ward?.name || admission.wardName || undefined,
+          bed: admission.bed?.bedNumber || admission.bedNumber || undefined,
+          wardLocation: admission.ward?.location?.name || undefined,
+          unit: admission.department?.name || undefined,
+          consultant: resolvedConsultantName,
+          consultantSignatureUrl: admission.consultant?.signatureUrl || undefined,
         },
         generatedContent: aiContent,
       }
@@ -456,6 +503,34 @@ function CreateDocumentContent() {
                 <span className="font-semibold">Primary Diagnosis:</span>{" "}
                 {admission.primaryDiagnosis}
               </p>
+              {(admission.department || resolvedConsultantName || admission.ward || admission.bed) && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+                  {admission.department?.name && (
+                    <span>
+                      <strong>Dept:</strong> {admission.department.name}
+                    </span>
+                  )}
+                  {resolvedConsultantName && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <strong>Consultant:</strong> {resolvedConsultantName}
+                      {admission.consultant?.signatureUrl && (
+                        <span className="rounded bg-emerald-100 text-emerald-800 px-1.5 py-0.2 text-[10px] font-semibold">
+                          Signature Ready ✓
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  {(admission.ward?.name || admission.wardName) && (
+                    <span>
+                      <strong>Ward / Bed:</strong>{" "}
+                      {admission.ward?.name || admission.wardName}
+                      {admission.bed?.bedNumber || admission.bedNumber
+                        ? ` · Bed ${admission.bed?.bedNumber || admission.bedNumber}`
+                        : ""}
+                    </span>
+                  )}
+                </div>
+              )}
               {admission.treatmentDetails && (
                 <p className="text-xs text-gray-600 mt-1 truncate">
                   <span className="font-semibold">Treatment recorded:</span>{" "}
@@ -463,16 +538,16 @@ function CreateDocumentContent() {
                 </p>
               )}
 
-              {/* Generate button */}
-              <div className="mt-4 flex items-center gap-3">
+              {/* Generate buttons */}
+              <div className="mt-4 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={handleGenerateNote}
+                  onClick={() => handleGenerateNote("ai")}
                   disabled={isGenerating}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-semibold shadow-xs disabled:opacity-50 transition-colors"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-semibold shadow-xs disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   {isGenerating ? (
-                    <Loader variant="inline" size="xs" color="white" label="Generating Note with AI..." />
+                    <Loader variant="inline" size="xs" color="white" label="Generating Note..." />
                   ) : (
                     <>
                       <FiZap className="w-4 h-4" />
@@ -484,9 +559,16 @@ function CreateDocumentContent() {
                     </>
                   )}
                 </button>
-                <span className="text-xs text-gray-500">
-                  Generates realistic clinical findings, vitals, and narrative matching the selected template.
-                </span>
+
+                <button
+                  type="button"
+                  onClick={() => handleGenerateNote("protocol")}
+                  disabled={isGenerating}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-semibold shadow-xs disabled:opacity-50 transition-colors cursor-pointer"
+                  title="Populates sections deterministically from department diagnosis & bound symptoms without calling the LLM"
+                >
+                  <span>⚡ Quick Fill from Diagnosis Protocol (0 AI)</span>
+                </button>
               </div>
             </div>
           )}

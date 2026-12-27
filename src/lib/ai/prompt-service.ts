@@ -276,6 +276,15 @@ export function formatPatientClinicalContext(admission: {
   examinationFindings?: string | null;
   investigationDetails?: unknown;
   treatmentDetails?: string | null;
+  department?: { name: string } | null;
+  diagnosis?: {
+    name: string;
+    icdCode?: string | null;
+    commonSymptoms?: unknown;
+    typicalFindings?: string | null;
+    typicalTreatment?: string | null;
+    clinicalSummaryTemplate?: string | null;
+  } | null;
   patient: {
     name?: string;
     age: number;
@@ -289,11 +298,22 @@ export function formatPatientClinicalContext(admission: {
 
   const lines: string[] = [
     `Patient Demographics: ${admission.patient.age} years old, ${admission.patient.gender}`,
-    `Primary Diagnosis: ${admission.primaryDiagnosis}`,
+    ...(admission.department?.name
+      ? [`Clinical Department: ${admission.department.name} (Strictly scope findings & terminology to this specialty)`]
+      : []),
+    `Primary Diagnosis: ${admission.primaryDiagnosis}${
+      admission.diagnosis?.icdCode ? ` (ICD: ${admission.diagnosis.icdCode})` : ""
+    }`,
   ];
 
   if (admission.secondaryDiagnosis) {
     lines.push(`Secondary Diagnosis: ${admission.secondaryDiagnosis}`);
+  }
+  const boundSymptoms = Array.isArray(admission.diagnosis?.commonSymptoms)
+    ? (admission.diagnosis?.commonSymptoms as string[])
+    : [];
+  if (boundSymptoms.length > 0) {
+    lines.push(`Diagnosis Reference Symptoms: ${boundSymptoms.join(", ")}`);
   }
   if (admission.symptoms?.trim()) {
     lines.push(`Reported Symptoms: ${admission.symptoms.trim()}`);
@@ -301,8 +321,10 @@ export function formatPatientClinicalContext(admission: {
   if (admission.clinicalHistory?.trim()) {
     lines.push(`Clinical History: ${admission.clinicalHistory.trim()}`);
   }
-  if (admission.examinationFindings?.trim()) {
-    lines.push(`Examination Findings: ${admission.examinationFindings.trim()}`);
+  if (admission.examinationFindings?.trim() || admission.diagnosis?.typicalFindings?.trim()) {
+    lines.push(
+      `Examination Findings: ${(admission.examinationFindings || admission.diagnosis?.typicalFindings || "").trim()}`
+    );
   }
   if (
     admission.investigationDetails &&
@@ -311,8 +333,13 @@ export function formatPatientClinicalContext(admission: {
   ) {
     lines.push(`Investigations: ${JSON.stringify(admission.investigationDetails)}`);
   }
-  if (admission.treatmentDetails?.trim()) {
-    lines.push(`Treatment Details: ${admission.treatmentDetails.trim()}`);
+  if (admission.treatmentDetails?.trim() || admission.diagnosis?.typicalTreatment?.trim()) {
+    lines.push(
+      `Treatment Protocol: ${(admission.treatmentDetails || admission.diagnosis?.typicalTreatment || "").trim()}`
+    );
+  }
+  if (admission.diagnosis?.clinicalSummaryTemplate?.trim()) {
+    lines.push(`Baseline Clinical Course Anchor: ${admission.diagnosis.clinicalSummaryTemplate.trim()}`);
   }
   lines.push(`Admission Date: ${admDate}`);
   if (admission.dischargeDate) {

@@ -107,15 +107,33 @@ model Admission {
   investigationDetails Json?
   treatmentDetails     String?
   status               AdmissionStatus @default(ACTIVE)
+  departmentId         String?
+  consultantId         String?
+  diagnosisId          String?
+  wardId               String?
+  bedId                String?
+  consultantName       String?
+  wardName             String?
+  bedNumber            String?
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
 
-  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  documents Document[]
+  patient    Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  department Department?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  consultant ConsultantDoctor? @relation(fields: [consultantId], references: [id], onDelete: SetNull)
+  diagnosis  Diagnosis?        @relation(fields: [diagnosisId], references: [id], onDelete: SetNull)
+  ward       Ward?             @relation(fields: [wardId], references: [id], onDelete: SetNull)
+  bed        Bed?              @relation(fields: [bedId], references: [id], onDelete: SetNull)
+  documents  Document[]
 
   @@index([patientId])
   @@index([ipdNumber])
   @@index([status])
+  @@index([departmentId])
+  @@index([consultantId])
+  @@index([diagnosisId])
+  @@index([wardId])
+  @@index([bedId])
 }
 
 model Template {
@@ -404,5 +422,126 @@ model CustomFont {
   createdBy User? @relation("FontCreatedBy", fields: [createdById], references: [id])
 
   @@index([category])
+  @@index([isActive])
+}
+
+// ---------------------------------------------------------------------------
+// Hospital Clinical & Facility Master Data
+// ---------------------------------------------------------------------------
+
+model Department {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  code        String?
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  doctors    ConsultantDoctor[]
+  diagnoses  Diagnosis[]
+  wards      Ward[]
+  admissions Admission[]
+
+  @@index([isActive])
+}
+
+model ConsultantDoctor {
+  id                 String   @id @default(cuid())
+  name               String
+  qualification      String?
+  designation        String?
+  registrationNumber String?
+  phone              String?
+  departmentId       String
+  signatureUrl       String?  @db.Text
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  department Department  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  admissions Admission[]
+
+  @@index([departmentId])
+  @@index([name])
+  @@index([isActive])
+}
+
+model Diagnosis {
+  id                      String   @id @default(cuid())
+  name                    String
+  icdCode                 String?
+  departmentId            String
+  commonSymptoms          Json?
+  typicalFindings         String?  @db.Text
+  typicalTreatment        String?  @db.Text
+  clinicalSummaryTemplate String?  @db.Text
+  defaultSecondary        String?
+  isActive                Boolean  @default(true)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  department Department  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  admissions Admission[]
+
+  @@unique([departmentId, name])
+  @@index([departmentId])
+  @@index([name])
+  @@index([isActive])
+}
+
+model WardLocation {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  floor       String?
+  building    String?
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  wards Ward[]
+
+  @@index([isActive])
+}
+
+model Ward {
+  id           String   @id @default(cuid())
+  name         String
+  code         String?
+  wardType     String   @default("GENERAL")
+  locationId   String
+  departmentId String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  location   WardLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  department Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  beds       Bed[]
+  admissions Admission[]
+
+  @@unique([locationId, name])
+  @@index([locationId])
+  @@index([departmentId])
+  @@index([isActive])
+}
+
+model Bed {
+  id        String   @id @default(cuid())
+  bedNumber String
+  wardId    String
+  bedType   String   @default("STANDARD")
+  status    String   @default("AVAILABLE")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ward       Ward        @relation(fields: [wardId], references: [id], onDelete: Restrict)
+  admissions Admission[]
+
+  @@unique([wardId, bedNumber])
+  @@index([wardId])
+  @@index([status])
   @@index([isActive])
 }
