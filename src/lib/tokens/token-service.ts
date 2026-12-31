@@ -684,41 +684,66 @@ export async function syncTemplateTokenBindings(
     }
   }
 
-  await prisma.$transaction(async (tx) => {
-    // Delete bindings no longer present (unless manually bound with customInstruction or scoped to this template)
-    const toRemoveIds: string[] = [];
-    for (const eb of existingBindings) {
-      if (!desiredMap.has(eb.tokenId) && !eb.customInstruction && !eb.isRequired) {
-        toRemoveIds.push(eb.id);
-      }
+  const toRemoveIds: string[] = [];
+  for (const eb of existingBindings) {
+    if (!desiredMap.has(eb.tokenId) && !eb.customInstruction && !eb.isRequired) {
+      toRemoveIds.push(eb.id);
     }
+  }
 
-    if (toRemoveIds.length > 0) {
-      await tx.templateTokenBinding.deleteMany({
-        where: { id: { in: toRemoveIds } },
+  const toCreate: Prisma.TemplateTokenBindingCreateManyInput[] = [];
+  const toUpdate: Array<{ id: string; overrideWordLimit: number | null }> = [];
+
+  for (const [tokenId, meta] of desiredMap.entries()) {
+    const existing = existingByTokenId.get(tokenId);
+    if (existing) {
+      if (meta.overrideWordLimit !== undefined && meta.overrideWordLimit !== existing.overrideWordLimit) {
+        toUpdate.push({ id: existing.id, overrideWordLimit: meta.overrideWordLimit ?? null });
+      }
+    } else {
+      toCreate.push({
+        templateId,
+        tokenId,
+        overrideWordLimit: meta.overrideWordLimit ?? null,
       });
     }
+  }
 
-    for (const [tokenId, meta] of desiredMap.entries()) {
-      const existing = existingByTokenId.get(tokenId);
-      if (existing) {
-        if (meta.overrideWordLimit !== undefined && meta.overrideWordLimit !== existing.overrideWordLimit) {
-          await tx.templateTokenBinding.update({
-            where: { id: existing.id },
-            data: { overrideWordLimit: meta.overrideWordLimit },
-          });
-        }
-      } else {
-        await tx.templateTokenBinding.create({
-          data: {
-            templateId,
-            tokenId,
-            overrideWordLimit: meta.overrideWordLimit ?? null,
-          },
+  if (toRemoveIds.length === 0 && toCreate.length === 0 && toUpdate.length === 0) {
+    return;
+  }
+
+  await prisma.$transaction(
+    async (tx) => {
+      if (toRemoveIds.length > 0) {
+        await tx.templateTokenBinding.deleteMany({
+          where: { id: { in: toRemoveIds } },
         });
       }
+
+      if (toCreate.length > 0) {
+        await tx.templateTokenBinding.createMany({
+          data: toCreate,
+          skipDuplicates: true,
+        });
+      }
+
+      if (toUpdate.length > 0) {
+        await Promise.all(
+          toUpdate.map((item) =>
+            tx.templateTokenBinding.update({
+              where: { id: item.id },
+              data: { overrideWordLimit: item.overrideWordLimit },
+            })
+          )
+        );
+      }
+    },
+    {
+      maxWait: 15000,
+      timeout: 45000,
     }
-  });
+  );
 }
 
 /**

@@ -42,6 +42,55 @@ function applyWordLimit(text: string, maxWords?: number | null): string {
   return words.slice(0, maxWords).join(" ") + " …";
 }
 
+function buildTokenOverrideSpan(
+  resolvedValue: string,
+  options?: RenderBuilderHtmlOptions,
+  nativeCss = ""
+): string {
+  const fontMode = options?.fontOverride?.mode || "default";
+  const overrideFamily = options?.fontOverride?.fontFamily;
+
+  if (fontMode === "handwriting") {
+    const hwFam = overrideFamily || "'Kalam', cursive, sans-serif";
+    const style = `font-family: ${hwFam}; color: ${HANDWRITING_INK_COLOR}; letter-spacing: 0.014em; text-shadow: ${BLUE_PEN_TEXT_SHADOW}; filter: url(#blue-pen-rough) contrast(112%) brightness(97%); -webkit-font-smoothing: subpixel-antialiased;`;
+    return `<span style="${style}">${renderRoughHandwritingHtml(resolvedValue)}</span>`;
+  }
+
+  if (fontMode === "systematic") {
+    const sysFam = overrideFamily || "Inter, Arial, sans-serif";
+    const style = `font-family: ${sysFam}; color: #0f172a; letter-spacing: normal; text-shadow: none; filter: none;`;
+    return `<span style="${style}">${escapeHtml(resolvedValue)}</span>`;
+  }
+
+  if (nativeCss) {
+    return `<span style="${nativeCss}">${escapeHtml(resolvedValue)}</span>`;
+  }
+  return escapeHtml(resolvedValue);
+}
+
+function renderMixedTemplateText(
+  rawText: string,
+  dataDictionary: Record<string, unknown>,
+  options?: RenderBuilderHtmlOptions,
+  nativeIsHw = false
+): string {
+  const str = String(rawText || "");
+  const parts = str.split(/(\{\{\s*[a-zA-Z0-9_.-]+\s*\}\})/g);
+  return parts
+    .map((part) => {
+      const m = part.match(/^\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}$/);
+      if (m) {
+        const val = resolveFieldValue(m[1], dataDictionary, "");
+        if (options?.fontOverride?.mode && options.fontOverride.mode !== "default") {
+          return buildTokenOverrideSpan(val, options);
+        }
+        return nativeIsHw ? renderRoughHandwritingHtml(val) : escapeHtml(val);
+      }
+      return nativeIsHw ? renderRoughHandwritingHtml(part) : escapeHtml(part);
+    })
+    .join("");
+}
+
 /**
  * Renders a single builder component into an absolutely positioned HTML element.
  */
@@ -178,7 +227,6 @@ function renderComponentHtml(
         !(comp.dataBinding?.isDynamic && comp.dataBinding.field);
 
       const fontMode = options?.fontOverride?.mode || "default";
-      const overrideFamily = options?.fontOverride?.fontFamily;
       const customHwFamilies = new Set(
         (options?.customFonts || [])
           .filter((f) => f.category === "HANDWRITING")
@@ -194,25 +242,31 @@ function renderComponentHtml(
             )
         );
 
-      const useHandwriting =
-        fontMode === "handwriting" || (fontMode === "default" && isNativeHw);
-      const fontFamily =
-        fontMode === "handwriting"
-          ? overrideFamily || "'Kalam', cursive, sans-serif"
-          : fontMode === "systematic"
-          ? overrideFamily || "Inter, Arial, sans-serif"
-          : isNativeHw
-          ? p.fontFamily || "'Kalam', cursive, sans-serif"
-          : p.fontFamily || "Inter, Arial, sans-serif";
+      const isWholeComponentToken = Boolean(
+        comp.dataBinding?.isDynamic && comp.dataBinding.field
+      );
 
-      const resolvedColor =
-        fontMode === "handwriting"
+      // Keep static element labels/text in their own configured font & color;
+      // only apply Preview fontOverride when the component itself is a bound token
+      // or per-token inline {{ ... }} span inside static text!
+      const applyWholeTokenOverride =
+        isWholeComponentToken && fontMode !== "default";
+
+      const useHandwriting = applyWholeTokenOverride
+        ? fontMode === "handwriting"
+        : isNativeHw;
+
+      const fontFamily = applyWholeTokenOverride
+        ? fontMode === "handwriting"
+          ? options?.fontOverride?.fontFamily || "'Kalam', cursive, sans-serif"
+          : options?.fontOverride?.fontFamily || "Inter, Arial, sans-serif"
+        : p.fontFamily || (isNativeHw ? "'Kalam', cursive, sans-serif" : "Inter, Arial, sans-serif");
+
+      const resolvedColor = applyWholeTokenOverride
+        ? fontMode === "handwriting"
           ? HANDWRITING_INK_COLOR
-          : fontMode === "systematic"
-          ? p.color && !isNativeHw
-            ? p.color
-            : "#0f172a"
-          : p.color || (useHandwriting ? HANDWRITING_INK_COLOR : "#1e293b");
+          : "#0f172a"
+        : p.color || (isNativeHw ? HANDWRITING_INK_COLOR : "#1e293b");
 
       const roughPenCss = useHandwriting
         ? `text-shadow: ${BLUE_PEN_TEXT_SHADOW}; filter: url(#blue-pen-rough) contrast(112%) brightness(97%); -webkit-font-smoothing: subpixel-antialiased;`
@@ -237,41 +291,26 @@ function renderComponentHtml(
       if (hasRichRuns) {
         const runsHtml = p.richRuns!
           .map((run) => {
-            const resolved = String(run.text || "").replace(
-              /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g,
-              (_, field) => resolveFieldValue(field, dataDictionary, "")
-            );
-            const runIsHw =
-              fontMode === "handwriting" ||
-              (fontMode === "default" && isHandwritingFontName(run.fontFamily));
+            const runIsNativeHw = isHandwritingFontName(run.fontFamily);
             const runStyles = [
-              fontMode === "handwriting"
-                ? `color: ${HANDWRITING_INK_COLOR}`
-                : fontMode === "systematic"
-                ? "color: #0f172a"
-                : run.color
-                ? `color: ${run.color}`
-                : "",
+              run.color ? `color: ${run.color}` : "",
               run.fontSize ? `font-size: ${run.fontSize}px` : "",
               run.fontWeight ? `font-weight: ${run.fontWeight}` : "",
               run.fontStyle ? `font-style: ${run.fontStyle}` : "",
               run.textDecoration && run.textDecoration !== "none"
                 ? `text-decoration: ${run.textDecoration}`
                 : "",
-              fontMode === "handwriting"
-                ? `font-family: ${overrideFamily || "'Kalam', cursive, sans-serif"}`
-                : fontMode === "systematic"
-                ? `font-family: ${overrideFamily || "Inter, Arial, sans-serif"}`
-                : run.fontFamily
-                ? `font-family: ${run.fontFamily}`
-                : "",
+              run.fontFamily ? `font-family: ${run.fontFamily}` : "",
               run.backgroundColor ? `background-color: ${run.backgroundColor}` : "",
             ]
               .filter(Boolean)
               .join("; ");
-            const innerRun = runIsHw
-              ? renderRoughHandwritingHtml(resolved)
-              : escapeHtml(resolved);
+            const innerRun = renderMixedTemplateText(
+              String(run.text || ""),
+              dataDictionary,
+              options,
+              runIsNativeHw
+            );
             return `<span style="${runStyles}">${innerRun}</span>`;
           })
           .join("");
@@ -279,27 +318,26 @@ function renderComponentHtml(
         return `<div style="${textStyle}">${runsHtml}</div>`;
       }
 
-      let rawContent = p.content || p.text || "";
-      if (comp.dataBinding?.isDynamic && comp.dataBinding.field) {
-        rawContent = resolveFieldValue(
+      let renderedBody: string;
+      if (isWholeComponentToken && comp.dataBinding?.field) {
+        let rawContent = resolveFieldValue(
           comp.dataBinding.field,
           dataDictionary,
           comp.dataBinding.fallback || p.content || p.text || ""
         );
         rawContent = applyWordLimit(rawContent, comp.dataBinding.maxWords);
+        renderedBody = useHandwriting
+          ? renderRoughHandwritingHtml(rawContent)
+          : escapeHtml(rawContent);
       } else {
-        // Resolve inline dynamic tokens like {{ patient.name }}
-        rawContent = String(rawContent).replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, field) => {
-          return resolveFieldValue(field, dataDictionary, "");
-        });
-        if (comp.dataBinding?.maxWords) {
-          rawContent = applyWordLimit(rawContent, comp.dataBinding.maxWords);
-        }
+        const rawContent = String(p.content || p.text || "");
+        renderedBody = renderMixedTemplateText(
+          rawContent,
+          dataDictionary,
+          options,
+          isNativeHw
+        );
       }
-
-      const renderedBody = useHandwriting
-        ? renderRoughHandwritingHtml(rawContent)
-        : escapeHtml(rawContent);
 
       if (p.hasDottedLine) {
         const dottedColor = p.borderColor || p.color || "#94a3b8";
@@ -334,7 +372,7 @@ function renderComponentHtml(
         border-radius: ${p.borderRadius || 0}mm;
       `.replace(/\s+/g, " ").trim();
 
-      return `<div style="${baseStyle}"><img src="${escapeHtml(src)}" style="${imgStyle}; object-fit: ${p.fit || "fill"}; display: block;" /></div>`;
+      return `<div style="${baseStyle}"><img src="${escapeHtml(src)}" style="${imgStyle}; object-fit: ${p.fit || "contain"}; display: block;" /></div>`;
     }
 
     case "line": {
@@ -359,13 +397,11 @@ function renderComponentHtml(
       const fill = p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : p.fill || "transparent";
       const radius = p.borderRadius ? `${p.borderRadius}px` : "0";
       const rPad = `${p.paddingTop ?? 1.5}mm ${p.paddingRight ?? 1.5}mm ${p.paddingBottom ?? 1.5}mm ${p.paddingLeft ?? 1.5}mm`;
-      const innerText = p.content
-        ? String(p.content).replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, field) =>
-            resolveFieldValue(field, dataDictionary, "")
-          )
+      const innerHtml = p.content
+        ? renderMixedTemplateText(String(p.content), dataDictionary, options)
         : "";
 
-      return `<div style="${baseStyle}; border: ${stroke}; background-color: ${fill}; border-radius: ${radius}; padding: ${rPad}; font-family: ${p.fontFamily || "Inter, Arial, sans-serif"}; font-size: ${p.fontSize || 12}px; font-weight: ${p.fontWeight || "normal"}; font-style: ${p.fontStyle || "normal"}; text-decoration: ${p.textDecoration || "none"}; color: ${p.color || "#0f172a"}; text-align: ${p.align || "left"}; white-space: pre-wrap;">${escapeHtml(innerText)}</div>`;
+      return `<div style="${baseStyle}; border: ${stroke}; background-color: ${fill}; border-radius: ${radius}; padding: ${rPad}; font-family: ${p.fontFamily || "Inter, Arial, sans-serif"}; font-size: ${p.fontSize || 12}px; font-weight: ${p.fontWeight || "normal"}; font-style: ${p.fontStyle || "normal"}; text-decoration: ${p.textDecoration || "none"}; color: ${p.color || "#0f172a"}; text-align: ${p.align || "left"}; line-height: 1.3; white-space: pre-wrap;">${innerHtml}</div>`;
     }
 
     case "circle": {
@@ -376,13 +412,11 @@ function renderComponentHtml(
       const stroke = showBorder && borderWidth > 0 ? `${borderWidth}px ${borderStyle} ${strokeColor}` : "none";
       const fill = p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : p.fill || "transparent";
       const cPad = `${p.paddingTop ?? 1}mm ${p.paddingRight ?? 1}mm ${p.paddingBottom ?? 1}mm ${p.paddingLeft ?? 1}mm`;
-      const innerText = p.content
-        ? String(p.content).replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, field) =>
-            resolveFieldValue(field, dataDictionary, "")
-          )
+      const innerHtml = p.content
+        ? renderMixedTemplateText(String(p.content), dataDictionary, options)
         : "";
 
-      return `<div style="${baseStyle}; border: ${stroke}; background-color: ${fill}; border-radius: 50%; padding: ${cPad}; display: flex; align-items: center; justify-content: center; text-align: ${p.align || "center"}; font-family: ${p.fontFamily || "Inter, Arial, sans-serif"}; font-size: ${p.fontSize || 10}px; font-weight: ${p.fontWeight || "normal"}; font-style: ${p.fontStyle || "normal"}; text-decoration: ${p.textDecoration || "none"}; color: ${p.color || "#0f172a"}; white-space: pre-wrap;">${escapeHtml(innerText)}</div>`;
+      return `<div style="${baseStyle}; border: ${stroke}; background-color: ${fill}; border-radius: 50%; padding: ${cPad}; display: flex; align-items: center; justify-content: center; text-align: ${p.align || "center"}; font-family: ${p.fontFamily || "Inter, Arial, sans-serif"}; font-size: ${p.fontSize || 10}px; font-weight: ${p.fontWeight || "normal"}; font-style: ${p.fontStyle || "normal"}; text-decoration: ${p.textDecoration || "none"}; color: ${p.color || "#0f172a"}; line-height: 1.3; white-space: pre-wrap;">${innerHtml}</div>`;
     }
 
     case "table": {
@@ -561,50 +595,41 @@ function renderComponentHtml(
                           </td>`;
                       }
 
-                      // Text cell
-                      let rawText = isObj ? String(rawCell.content || "") : String(rawCell || "");
-                      // Resolve dynamic tokens like {{ patient.name }}
-                      const resolvedText = rawText.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, field) => {
-                        return resolveFieldValue(field, dataDictionary, "");
-                      });
-
+                      // Text cell: apply fontOverride ONLY to token cells or {{ token }} spans
+                      const rawText = isObj ? String(rawCell.content || "") : String(rawCell || "");
+                      const isRepeatingTokenRow = Boolean(
+                        comp.dataBinding?.isDynamic && comp.dataBinding.repeatingField
+                      );
                       const tdMode = options?.fontOverride?.mode || "default";
-                      const tdOverrideFamily = options?.fontOverride?.fontFamily;
                       const tdNativeHw = isHandwritingFontName(
                         (isObj && rawCell.fontFamily) || p.fontFamily
                       );
-                      const tdUseHw =
-                        tdMode === "handwriting" ||
-                        (tdMode === "default" && tdNativeHw);
 
                       const fontW = isObj && rawCell.fontWeight ? `font-weight: ${rawCell.fontWeight};` : "";
                       const fontSt = isObj && rawCell.fontStyle ? `font-style: ${rawCell.fontStyle};` : "";
                       const fontDeco = isObj && rawCell.textDecoration ? `text-decoration: ${rawCell.textDecoration};` : "";
-                      const fontFam =
-                        tdMode === "handwriting"
-                          ? `font-family: ${tdOverrideFamily || "'Kalam', cursive, sans-serif"};`
-                          : tdMode === "systematic"
-                          ? `font-family: ${tdOverrideFamily || "Inter, Arial, sans-serif"};`
-                          : isObj && rawCell.fontFamily
-                          ? `font-family: ${rawCell.fontFamily};`
-                          : "";
+                      const fontFam = isObj && rawCell.fontFamily ? `font-family: ${rawCell.fontFamily};` : "";
                       const fontS = isObj && rawCell.fontSize ? `font-size: ${rawCell.fontSize}px;` : "";
-                      const textC =
-                        tdMode === "handwriting"
-                          ? `color: ${HANDWRITING_INK_COLOR};`
-                          : tdMode === "systematic"
-                          ? "color: #0f172a;"
-                          : isObj && rawCell.color
-                          ? `color: ${rawCell.color};`
-                          : "";
-                      const tdRoughCss = tdUseHw
-                        ? `text-shadow: ${BLUE_PEN_TEXT_SHADOW}; filter: url(#blue-pen-rough) contrast(112%) brightness(97%);`
-                        : "";
-                      const renderedCellText = tdUseHw
-                        ? renderRoughHandwritingHtml(resolvedText)
-                        : escapeHtml(resolvedText);
+                      const textC = isObj && rawCell.color ? `color: ${rawCell.color};` : "";
 
-                      return `<td ${colSpanAttr} ${rowSpanAttr} style="${currentBorderCss} ${cellPadCss} text-align: ${cellAlign}; vertical-align: middle; ${cellBg} ${fontW} ${fontSt} ${fontDeco} ${fontFam} ${fontS} ${textC} ${tdRoughCss}">${renderedCellText}</td>`;
+                      let renderedCellText: string;
+                      if (isRepeatingTokenRow) {
+                        renderedCellText =
+                          tdMode !== "default"
+                            ? buildTokenOverrideSpan(rawText, options)
+                            : tdNativeHw
+                            ? renderRoughHandwritingHtml(rawText)
+                            : escapeHtml(rawText);
+                      } else {
+                        renderedCellText = renderMixedTemplateText(
+                          rawText,
+                          dataDictionary,
+                          options,
+                          tdNativeHw
+                        );
+                      }
+
+                      return `<td ${colSpanAttr} ${rowSpanAttr} style="${currentBorderCss} ${cellPadCss} text-align: ${cellAlign}; vertical-align: middle; ${cellBg} ${fontW} ${fontSt} ${fontDeco} ${fontFam} ${fontS} ${textC}">${renderedCellText}</td>`;
                     })
                     .join("")}
                 </tr>`;
@@ -721,16 +746,26 @@ function renderComponentHtml(
       const padL = p.paddingLeft ?? 0;
       const innerPadCss = padT || padR || padB || padL ? `padding: ${padT}mm ${padR}mm ${padB}mm ${padL}mm;` : "";
 
-      const rlContentIsSystematic = rlMode === "systematic";
-      const rlContentFamily = rlContentIsSystematic
-        ? rlOverrideFamily || "Inter, Arial, sans-serif"
-        : rlOverrideFamily || "'Kalam', cursive, sans-serif";
+      const rlIsToken =
+        Boolean(comp.dataBinding?.isDynamic && comp.dataBinding.field) ||
+        /\{\{\s*[a-zA-Z0-9_.-]+\s*\}\}/.test(String(p.content || ""));
+      const rlApplyOverride = rlIsToken && rlMode !== "default";
+      const rlContentIsSystematic = rlApplyOverride ? rlMode === "systematic" : false;
+      const rlContentFamily = rlApplyOverride
+        ? rlContentIsSystematic
+          ? rlOverrideFamily || "Inter, Arial, sans-serif"
+          : rlOverrideFamily || "'Kalam', cursive, sans-serif"
+        : "'Kalam', cursive, sans-serif";
       const rlContentColor = rlContentIsSystematic ? "#0f172a" : HANDWRITING_INK_COLOR;
       const rlContentRoughCss = rlContentIsSystematic
         ? ""
         : `text-shadow: ${BLUE_PEN_TEXT_SHADOW}; filter: url(#blue-pen-rough) contrast(112%) brightness(97%); letter-spacing: 0.015em; -webkit-font-smoothing: subpixel-antialiased;`;
-      const rlContentBody = rlContentIsSystematic
-        ? escapeHtml(content)
+      const rlContentBody = rlIsToken
+        ? comp.dataBinding?.isDynamic
+          ? rlContentIsSystematic
+            ? escapeHtml(content)
+            : renderRoughHandwritingHtml(content)
+          : renderMixedTemplateText(content, dataDictionary, options, true)
         : renderRoughHandwritingHtml(content);
 
       return `

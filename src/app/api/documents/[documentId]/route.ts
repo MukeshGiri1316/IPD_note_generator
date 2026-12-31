@@ -163,3 +163,58 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Failed to update document" }, { status: 500 });
   }
 }
+
+export async function DELETE(request: NextRequest, { params }: RouteParams) {
+  try {
+    const session = await requireSession();
+    const { documentId } = await params;
+
+    const existing = await prisma.document.findUnique({
+      where: { id: documentId },
+      select: {
+        id: true,
+        status: true,
+        noteType: true,
+        admissionId: true,
+        createdById: true,
+      },
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: "Document not found" }, { status: 404 });
+    }
+
+    if (
+      existing.status === "APPROVED" &&
+      session.role !== "ADMIN" &&
+      session.role !== "DOCTOR"
+    ) {
+      return NextResponse.json(
+        { error: "Forbidden: Only Doctors or Administrators can delete approved documents" },
+        { status: 403 }
+      );
+    }
+
+    await prisma.document.delete({
+      where: { id: documentId },
+    });
+
+    await createAuditLog({
+      userId: session.userId,
+      action: "DOCUMENT_DELETED",
+      entityType: "Document",
+      entityId: documentId,
+      metadata: { noteType: existing.noteType, status: existing.status },
+    });
+
+    invalidateCacheTags(CACHE_TAGS.DOCUMENTS, CACHE_TAGS.DASHBOARD);
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    if (error instanceof Error && error.message === "Unauthorized") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    console.error("DELETE /api/documents/[documentId] error:", error);
+    return NextResponse.json({ error: "Failed to delete document" }, { status: 500 });
+  }
+}

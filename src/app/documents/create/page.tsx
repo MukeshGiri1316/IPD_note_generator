@@ -633,6 +633,7 @@ function CreateDocumentContent() {
                   <BuilderTokenForm
                     templateId={activeBuilderTemplate.id}
                     admissionId={admission.id}
+                    patientId={admission.patient.id}
                     aiTokens={activeBuilderTemplate.tokens?.ai || []}
                     systemTokens={activeBuilderTemplate.tokens?.system || []}
                     values={aiContent}

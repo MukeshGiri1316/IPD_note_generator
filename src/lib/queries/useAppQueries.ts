@@ -15,8 +15,23 @@ export const QUERY_KEYS = {
   documentsTemplates: ["documents", "templates"] as const,
   documentsList: (status = "ALL") => ["documents", "list", status] as const,
   documentDetail: (id: string) => ["documents", "detail", id] as const,
-  patientsList: (q = "", page = 1, limit = 10) =>
-    ["patients", "list", q, page, limit] as const,
+  patientsList: (
+    q = "",
+    page = 1,
+    limit = 10,
+    filters?: { status?: string; departmentId?: string; wardId?: string; consultantId?: string }
+  ) =>
+    [
+      "patients",
+      "list",
+      q,
+      page,
+      limit,
+      filters?.status || "",
+      filters?.departmentId || "",
+      filters?.wardId || "",
+      filters?.consultantId || "",
+    ] as const,
   patientDetail: (id: string) => ["patients", "detail", id] as const,
   admissionDetail: (id: string) => ["admissions", "detail", id] as const,
   masterData: ["hospital", "master-data"] as const,
@@ -181,13 +196,29 @@ export function useDocumentDetailQuery(documentId: string) {
   });
 }
 
-export function usePatientsListQuery(q = "", page = 1, limit = 10) {
+export function usePatientsListQuery(
+  q = "",
+  page = 1,
+  limit = 10,
+  filters?: {
+    status?: string;
+    departmentId?: string;
+    wardId?: string;
+    consultantId?: string;
+  }
+) {
+  const sp = new URLSearchParams();
+  sp.set("q", q);
+  sp.set("page", String(page));
+  sp.set("limit", String(limit));
+  if (filters?.status) sp.set("status", filters.status);
+  if (filters?.departmentId) sp.set("departmentId", filters.departmentId);
+  if (filters?.wardId) sp.set("wardId", filters.wardId);
+  if (filters?.consultantId) sp.set("consultantId", filters.consultantId);
+
   return useQuery({
-    queryKey: QUERY_KEYS.patientsList(q, page, limit),
-    queryFn: () =>
-      fetchJson<any>(
-        `/api/patients?q=${encodeURIComponent(q)}&page=${page}&limit=${limit}`
-      ),
+    queryKey: QUERY_KEYS.patientsList(q, page, limit, filters),
+    queryFn: () => fetchJson<any>(`/api/patients?${sp.toString()}`),
     staleTime: 60 * 1000,
     placeholderData: keepPreviousData,
   });

@@ -25,8 +25,12 @@ function NewAdmissionContent() {
   const initialPatientId = searchParams.get("patientId") || "";
 
   const { data: patientsData } = usePatientsListQuery("", 1, 100);
-  const allPatients: { id: string; name: string; patientNumber: string }[] =
-    patientsData?.patients || [];
+  const allPatients: {
+    id: string;
+    name: string;
+    patientNumber: string;
+    activeAdmission?: { id: string; ipdNumber: string } | null;
+  }[] = patientsData?.patients || [];
 
   const { data: masterData, isLoading: loadingMasters } = useMasterDataQuery();
   const departments: any[] = masterData?.departments || [];
@@ -36,7 +40,12 @@ function NewAdmissionContent() {
   const wards: any[] = masterData?.wards || [];
   const beds: any[] = masterData?.beds || [];
 
-  const [patient, setPatient] = useState<{ id: string; name: string; patientNumber: string } | null>(null);
+  const [patient, setPatient] = useState<{
+    id: string;
+    name: string;
+    patientNumber: string;
+    activeAdmission?: { id: string; ipdNumber: string } | null;
+  } | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -67,7 +76,10 @@ function NewAdmissionContent() {
   const currentSymptoms = watch("symptoms") || "";
 
   useEffect(() => {
-    if (!selectedPatientId) return;
+    if (!selectedPatientId) {
+      setPatient(null);
+      return;
+    }
     const p = allPatients.find((item) => item.id === selectedPatientId);
     if (p) {
       setPatient(p);
@@ -75,7 +87,19 @@ function NewAdmissionContent() {
       fetch(`/api/patients/${selectedPatientId}`)
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
-          if (data?.patient) setPatient(data.patient);
+          if (data?.patient) {
+            const active = Array.isArray(data.patient.admissions)
+              ? data.patient.admissions.find((a: any) => a.status === "ACTIVE")
+              : null;
+            setPatient({
+              id: data.patient.id,
+              name: data.patient.name,
+              patientNumber: data.patient.patientNumber,
+              activeAdmission: active
+                ? { id: active.id, ipdNumber: active.ipdNumber }
+                : null,
+            });
+          }
         })
         .catch(() => {});
     }
@@ -306,11 +330,26 @@ function NewAdmissionContent() {
               >
                 <option value="">-- Choose a patient --</option>
                 {allPatients.map((p) => (
-                  <option key={p.id} value={p.id}>
+                  <option key={p.id} value={p.id} disabled={Boolean(p.activeAdmission)}>
                     {p.name} ({p.patientNumber})
+                    {p.activeAdmission ? ` — Already Admitted (${p.activeAdmission.ipdNumber})` : ""}
                   </option>
                 ))}
               </select>
+              {patient?.activeAdmission && (
+                <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
+                  <span>
+                    <strong>{patient.name}</strong> is already admitted under{" "}
+                    <span className="font-mono font-bold">{patient.activeAdmission.ipdNumber}</span>.
+                  </span>
+                  <Link
+                    href={`/admissions/${patient.activeAdmission.id}`}
+                    className="font-semibold text-blue-700 hover:underline shrink-0"
+                  >
+                    Open Active Admission →
+                  </Link>
+                </div>
+              )}
               {errors.patientId && (
                 <p className="mt-1 text-xs text-red-600">
                   {errors.patientId.message}
@@ -645,7 +684,7 @@ function NewAdmissionContent() {
               </button>
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || Boolean(patient?.activeAdmission)}
                 className="inline-flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-medium disabled:opacity-50 transition-colors cursor-pointer"
               >
                 {loading ? (

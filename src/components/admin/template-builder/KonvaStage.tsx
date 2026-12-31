@@ -302,6 +302,50 @@ function CanvasImageItem({
   const padL = (p.paddingLeft ?? 0) * MM_TO_PX;
   const bg = p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : "transparent";
 
+  const showBorder = p.showBorder === true && p.borderStyle !== "none" && (p.borderWidth ?? 1) > 0;
+  const borderWidth = showBorder ? (p.borderWidth ?? 1) : 0;
+  const inset = showBorder ? borderWidth : 0;
+  const innerW = Math.max(4, width - padL - padR - inset * 2);
+  const innerH = Math.max(4, height - padT - padB - inset * 2);
+  const boxX = padL + inset;
+  const boxY = padT + inset;
+
+  const fitMode = p.fit || "contain";
+  let drawX = boxX;
+  let drawY = boxY;
+  let drawW = innerW;
+  let drawH = innerH;
+
+  if (image && image.naturalWidth > 0 && image.naturalHeight > 0 && fitMode !== "fill") {
+    const natRatio = image.naturalWidth / image.naturalHeight;
+    const boxRatio = innerW / innerH;
+    if (fitMode === "contain") {
+      if (natRatio > boxRatio) {
+        drawW = innerW;
+        drawH = innerW / natRatio;
+        drawX = boxX;
+        drawY = boxY + (innerH - drawH) / 2;
+      } else {
+        drawH = innerH;
+        drawW = innerH * natRatio;
+        drawX = boxX + (innerW - drawW) / 2;
+        drawY = boxY;
+      }
+    } else if (fitMode === "cover") {
+      if (natRatio > boxRatio) {
+        drawH = innerH;
+        drawW = innerH * natRatio;
+        drawX = boxX + (innerW - drawW) / 2;
+        drawY = boxY;
+      } else {
+        drawW = innerW;
+        drawH = innerW / natRatio;
+        drawX = boxX;
+        drawY = boxY + (innerH - drawH) / 2;
+      }
+    }
+  }
+
   return (
     <Group
       id={isGroupChild ? undefined : component.id}
@@ -327,19 +371,26 @@ function CanvasImageItem({
         });
       }}
     >
-      {bg !== "transparent" && (
-        <Rect width={width} height={height} fill={bg} listening={false} />
-      )}
+      <Rect
+        width={width}
+        height={height}
+        fill={bg}
+        stroke={showBorder ? p.borderColor || "#cbd5e1" : undefined}
+        strokeWidth={borderWidth}
+        cornerRadius={p.borderRadius ?? 0}
+      />
       {image ? (
-        <KonvaImage
-          ref={shapeRef}
-          image={image}
-          x={padL}
-          y={padT}
-          width={Math.max(4, width - padL - padR)}
-          height={Math.max(4, height - padT - padB)}
-          opacity={p.opacity ?? 1}
-        />
+        <Group clipX={boxX} clipY={boxY} clipWidth={innerW} clipHeight={innerH} listening={false}>
+          <KonvaImage
+            ref={shapeRef}
+            image={image}
+            x={drawX}
+            y={drawY}
+            width={Math.max(4, drawW)}
+            height={Math.max(4, drawH)}
+            opacity={p.opacity ?? 1}
+          />
+        </Group>
       ) : (
         <Group>
           <Rect
@@ -353,10 +404,10 @@ function CanvasImageItem({
           />
           <KonvaText
             text={component.type === "signature" ? (p.signerName || p.label || "Signature Placeholder") : "Image Placeholder"}
-            x={padL}
-            y={padT}
-            width={Math.max(10, width - padL - padR)}
-            height={Math.max(10, height - padT - padB)}
+            x={boxX}
+            y={boxY}
+            width={Math.max(10, innerW)}
+            height={Math.max(10, innerH)}
             align={p.align || "center"}
             verticalAlign="middle"
             fontSize={p.fontSize || 11}
@@ -415,18 +466,28 @@ function CanvasTableItem({
     ...rawRows.map((r: any) => (Array.isArray(r) ? r.length : 1))
   );
   const rowCount = Math.max(1, rawRows.length);
-  const colWidth = width / colCount;
+  const colWidthsArr: number[] =
+    Array.isArray(p.colWidths) && p.colWidths.length === colCount
+      ? p.colWidths
+      : Array.from({ length: colCount }, () => 100 / colCount);
+  const colWidthsPx = colWidthsArr.map((pct) => (pct / 100) * width);
+  const colXArr: number[] = [];
+  let accX = 0;
+  for (let i = 0; i < colCount; i++) {
+    colXArr.push(accX);
+    accX += colWidthsPx[i] || 0;
+  }
 
-  // Header height
+  // Header height (exact match to html-renderer.ts)
   const headerHeight = showHeader ? Math.min(26, height * 0.3) : 0;
   const rowHeight = (height - headerHeight) / rowCount;
 
-  // Main Outer Border Settings
+  // Main Outer Border Settings (exact mm -> px conversion matching html-renderer.ts)
   const borderColor = p.borderColor || "#94a3b8";
-  const borderWidth = Math.max(0.5, (p.borderWidth ?? 0.5) * MM_TO_PX * 0.5);
+  const borderWidth = Math.max(0.5, (p.borderWidth ?? 0.4) * MM_TO_PX);
   const borderStyle = p.borderStyle || "solid";
-  const borderRadius = (p.borderRadius ?? 2) * MM_TO_PX * 0.5;
-  const outerHasStroke = borderStyle !== "none" && (p.borderWidth ?? 0.5) > 0;
+  const borderRadius = (p.borderRadius ?? 0) * MM_TO_PX;
+  const outerHasStroke = borderStyle !== "none" && (p.borderWidth ?? 0.4) > 0;
   const outerDash = borderStyle === "dashed" ? [5, 5] : borderStyle === "dotted" ? [2, 2] : undefined;
 
   const showOuterTop = outerHasStroke && p.borderTop !== false;
@@ -443,9 +504,9 @@ function CanvasTableItem({
   const gridColor = p.gridColor || borderColor;
   const gridHColor = p.gridHorizontalColor || gridColor;
   const gridVColor = p.gridVerticalColor || gridColor;
-  const gridWidth = Math.max(0.5, (p.gridWidth ?? p.borderWidth ?? 0.5) * MM_TO_PX * 0.5);
+  const gridWidth = Math.max(0.5, (p.gridWidth ?? p.borderWidth ?? 0.4) * MM_TO_PX);
   const gridStyle = p.gridStyle || borderStyle;
-  const gridHasStroke = gridStyle !== "none" && (p.gridWidth ?? p.borderWidth ?? 0.5) > 0;
+  const gridHasStroke = gridStyle !== "none" && (p.gridWidth ?? p.borderWidth ?? 0.4) > 0;
   const gridDash = gridStyle === "dashed" ? [5, 5] : gridStyle === "dotted" ? [2, 2] : undefined;
 
   const headerBg = p.headerBg || "#f1f5f9";
@@ -497,17 +558,19 @@ function CanvasTableItem({
             cornerRadius={[borderRadius, borderRadius, 0, 0]}
           />
           {headers.map((h, colIdx) => {
+            const cW = colWidthsPx[colIdx] || (width / colCount);
+            const cX = colXArr[colIdx] ?? colIdx * cW;
             const hPadL = (p.paddingLeft ?? p.cellPadding ?? 1.5) * MM_TO_PX;
             const hPadR = (p.paddingRight ?? p.cellPadding ?? 1.5) * MM_TO_PX;
             return (
-              <Group key={`th-${colIdx}`} x={colIdx * colWidth} y={0}>
+              <Group key={`th-${colIdx}`} x={cX} y={0}>
                 <KonvaText
                   text={String(h || "")}
                   x={hPadL}
                   y={Math.max(2, (headerHeight - (p.headerFontSize || p.fontSize || 11) * 1.15) / 2)}
-                  width={Math.max(6, colWidth - hPadL - hPadR)}
+                  width={Math.max(6, cW - hPadL - hPadR)}
                   fontSize={p.headerFontSize || p.fontSize || 11}
-                  fontFamily={p.fontFamily || "Inter, sans-serif"}
+                  fontFamily={p.fontFamily || "Inter, Arial, sans-serif"}
                   fontStyle="bold"
                   fill={headerColor}
                   ellipsis
@@ -515,7 +578,7 @@ function CanvasTableItem({
                 />
                 {gridHasStroke && p.cellBorderVertical !== false && colIdx < colCount - 1 && (
                   <KonvaLine
-                    points={[colWidth, 0, colWidth, headerHeight]}
+                    points={[cW, 0, cW, headerHeight]}
                     stroke={gridVColor}
                     strokeWidth={gridWidth}
                     dash={gridDash}
@@ -540,19 +603,26 @@ function CanvasTableItem({
       {rawRows.map((row, rowIdx) => {
         const rowY = headerHeight + rowIdx * rowHeight;
         const cells = Array.isArray(row) ? row : Object.values(row || {});
+        const defaultRowBg = p.stripedRows && rowIdx % 2 === 1 ? "#f8fafc" : null;
 
         return (
           <Group key={`tr-${rowIdx}`} y={rowY}>
+            {defaultRowBg && (
+              <Rect x={0} y={0} width={width} height={rowHeight} fill={defaultRowBg} listening={false} />
+            )}
             {cells.slice(0, colCount).map((rawCell: any, colIdx: number) => {
               if (rawCell && rawCell.isMerged) return null; // Skip merged cell
 
               const isObj = rawCell && typeof rawCell === "object";
               const colSpan = isObj && rawCell.colSpan && rawCell.colSpan > 1 ? rawCell.colSpan : 1;
               const rowSpan = isObj && rawCell.rowSpan && rawCell.rowSpan > 1 ? rawCell.rowSpan : 1;
-              const cellW = colWidth * colSpan;
+              let cellW = 0;
+              for (let k = 0; k < colSpan; k++) {
+                cellW += colWidthsPx[colIdx + k] || (width / colCount);
+              }
               const cellH = rowHeight * rowSpan;
 
-              const cellX = colIdx * colWidth;
+              const cellX = colXArr[colIdx] ?? colIdx * (width / colCount);
               const cellType = isObj && (rawCell.type === "image" || Boolean(rawCell.imageUrl)) ? "image" : "text";
               const cellBg = isObj && rawCell.backgroundColor && rawCell.backgroundColor !== "transparent" ? rawCell.backgroundColor : null;
               const cellContent = isObj ? String(rawCell.content || "") : String(rawCell || "");
@@ -565,7 +635,7 @@ function CanvasTableItem({
               const padLPx = (isObj && rawCell.paddingLeft !== undefined ? rawCell.paddingLeft : p.paddingLeft ?? baseCellPad) * MM_TO_PX;
 
               const cellFs = isObj && rawCell.fontSize ? rawCell.fontSize : p.fontSize || 10;
-              const cellFf = (isObj && rawCell.fontFamily) || p.fontFamily || "Inter, sans-serif";
+              const cellFf = (isObj && rawCell.fontFamily) || p.fontFamily || "Inter, Arial, sans-serif";
               const cellBold = (isObj && rawCell.fontWeight ? rawCell.fontWeight : p.fontWeight) === "bold";
               const cellItalic = (isObj && rawCell.fontStyle ? rawCell.fontStyle : p.fontStyle) === "italic";
               const cellStyleAttr =
@@ -771,9 +841,9 @@ function CanvasComponentItem({
           height={height}
           fill={p.backgroundColor && p.backgroundColor !== "transparent" ? p.backgroundColor : "transparent"}
           stroke={hasBorder ? p.borderColor || "#cbd5e1" : isSelected ? "#2563eb" : undefined}
-          strokeWidth={hasBorder ? Math.max(0.8, (p.borderWidth ?? 0.5) * MM_TO_PX * 0.5) : isSelected ? 1 : 0}
+          strokeWidth={hasBorder ? Math.max(0.8, (p.borderWidth ?? 0.5) * MM_TO_PX) : isSelected ? 1 : 0}
           dash={borderDash}
-          cornerRadius={(p.borderRadius ?? 2) * MM_TO_PX * 0.5}
+          cornerRadius={(p.borderRadius ?? 2) * MM_TO_PX}
         />
         {p.accentColor && (
           <Rect
@@ -782,7 +852,7 @@ function CanvasComponentItem({
             width={Math.max(3, 1.4 * MM_TO_PX)}
             height={height}
             fill={p.accentColor}
-            cornerRadius={[(p.borderRadius ?? 2) * MM_TO_PX * 0.5, 0, 0, (p.borderRadius ?? 2) * MM_TO_PX * 0.5]}
+            cornerRadius={[(p.borderRadius ?? 2) * MM_TO_PX, 0, 0, (p.borderRadius ?? 2) * MM_TO_PX]}
             listening={false}
           />
         )}
@@ -794,7 +864,7 @@ function CanvasComponentItem({
               width={width}
               height={headerH}
               fill={p.headerBg || "#1e293b"}
-              cornerRadius={[(p.borderRadius ?? 2) * MM_TO_PX * 0.5, (p.borderRadius ?? 2) * MM_TO_PX * 0.5, 0, 0]}
+              cornerRadius={[(p.borderRadius ?? 2) * MM_TO_PX, (p.borderRadius ?? 2) * MM_TO_PX, 0, 0]}
             />
             <KonvaText
               x={3 * MM_TO_PX}
@@ -1235,7 +1305,7 @@ function CanvasComponentItem({
               key={`rl-${i}`}
               points={[padL, lineY, Math.max(padL, width - padR), lineY]}
               stroke={lineColor}
-              strokeWidth={0.8}
+              strokeWidth={(p.lineWidth || 0.4) * MM_TO_PX}
               dash={dash}
             />
           );
@@ -1313,7 +1383,7 @@ function CanvasComponentItem({
           text={displayText}
           width={width}
           fontSize={tp.fontSize || 14}
-          fontFamily={tp.fontFamily || "Inter, sans-serif"}
+          fontFamily={tp.fontFamily || "Inter, Arial, sans-serif"}
           fontStyle={textStyleAttr}
           textDecoration={tp.textDecoration && tp.textDecoration !== "none" ? tp.textDecoration : ""}
           fill={tp.color || "#1e293b"}
@@ -1821,14 +1891,15 @@ export default function KonvaStage() {
   };
 
   return (
-    <div className="relative flex justify-center items-center p-8 bg-slate-200 min-h-[calc(100vh-120px)] overflow-auto select-none">
-      <div
-        className="relative bg-white shadow-2xl transition-all duration-150 origin-top"
-        style={{
-          width: `${canvasWidthPx * zoom}px`,
-          height: `${canvasHeightPx * zoom}px`,
-        }}
-      >
+    <div className="relative p-8 bg-slate-200 min-h-[calc(100vh-120px)] overflow-auto select-none">
+      <div className="min-w-full w-fit flex justify-center">
+        <div
+          className="relative bg-white shadow-2xl transition-all duration-150 origin-top shrink-0"
+          style={{
+            width: `${canvasWidthPx * zoom}px`,
+            height: `${canvasHeightPx * zoom}px`,
+          }}
+        >
         <Stage
           ref={stageRef}
           width={canvasWidthPx * zoom}
@@ -1862,7 +1933,7 @@ export default function KonvaStage() {
                   width={Math.max(10, canvasWidthPx - insetPx * 2)}
                   height={Math.max(10, canvasHeightPx - insetPx * 2)}
                   stroke={pb.color || "#334155"}
-                  strokeWidth={Math.max(0.8, (pb.width ?? 0.5) * MM_TO_PX * 0.5)}
+                  strokeWidth={Math.max(0.8, (pb.width ?? 0.5) * MM_TO_PX)}
                   dash={pb.style === "dashed" ? [6, 4] : undefined}
                   listening={false}
                 />
@@ -2093,6 +2164,7 @@ export default function KonvaStage() {
             />
           </div>
         )}
+        </div>
       </div>
     </div>
   );

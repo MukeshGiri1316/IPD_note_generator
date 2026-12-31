@@ -25,6 +25,8 @@ export const AdmissionCreateSchema = z.object({
 export type AdmissionCreateInput = z.infer<typeof AdmissionCreateSchema>;
 
 export const AdmissionUpdateSchema = z.object({
+  ipdNumber: z.string().min(1, "IPD Number cannot be empty").optional(),
+  admissionDate: z.string().optional(),
   dischargeDate: z.string().optional().nullable(),
   primaryDiagnosis: z.string().optional(),
   secondaryDiagnosis: z.string().optional().nullable(),

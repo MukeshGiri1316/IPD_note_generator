@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { z } from "zod";
 import { TemplateComponentSchema } from "@/lib/validation/template-builder";
 import { syncTemplateTokenBindings } from "@/lib/tokens/token-service";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 
 const FullDraftSaveSchema = z.object({
   name: z.string().min(1).optional(),
@@ -44,59 +45,92 @@ export async function POST(
     const body = await request.json();
     const validated = FullDraftSaveSchema.parse(body);
 
-    await prisma.$transaction(async (tx) => {
-      // 1. Update template basic metadata
-      await tx.template.update({
-        where: { id: templateId },
-        data: {
-          ...(validated.name && { name: validated.name }),
-          ...(validated.description !== undefined && { description: validated.description }),
-          ...(validated.category && { category: validated.category }),
-          ...(validated.placeholders !== undefined && {
-            placeholders: validated.placeholders ? JSON.parse(JSON.stringify(validated.placeholders)) : null,
-          }),
-          updatedAt: new Date(),
-        },
-      });
+    // Prepare sanitized JSON payloads before starting the transaction
+    const preparedPlaceholders =
+      validated.placeholders !== undefined
+        ? validated.placeholders
+          ? JSON.parse(JSON.stringify(validated.placeholders))
+          : null
+        : undefined;
 
-      // 2. Clear old pages & components, and replace with incoming clean pages & components
-      await tx.templatePage.deleteMany({
-        where: { templateId },
-      });
+    const preparedPages = validated.pages.map((p) => ({
+      id: p.id && p.id.startsWith("cm") ? p.id : undefined,
+      templateId,
+      pageNumber: p.pageNumber,
+      width: p.width,
+      height: p.height,
+      background: p.background,
+      metadata: p.metadata ? JSON.parse(JSON.stringify(p.metadata)) : undefined,
+      components: (p.components || []).map((comp, idx) => ({
+        type: comp.type,
+        name: comp.name || null,
+        position: JSON.parse(JSON.stringify(comp.position)),
+        dimensions: JSON.parse(JSON.stringify(comp.dimensions)),
+        properties: JSON.parse(JSON.stringify(comp.properties)),
+        dataBinding: comp.dataBinding
+          ? JSON.parse(JSON.stringify(comp.dataBinding))
+          : undefined,
+        assetId: comp.assetId || null,
+        zIndex: comp.zIndex ?? idx,
+      })),
+    }));
 
-      for (const p of validated.pages) {
-        const createdPage = await tx.templatePage.create({
+    await prisma.$transaction(
+      async (tx) => {
+        // 1. Update template basic metadata
+        await tx.template.update({
+          where: { id: templateId },
           data: {
-            id: p.id && p.id.startsWith("cm") ? p.id : undefined,
-            templateId,
-            pageNumber: p.pageNumber,
-            width: p.width,
-            height: p.height,
-            background: p.background,
-            metadata: p.metadata ? JSON.parse(JSON.stringify(p.metadata)) : undefined,
+            ...(validated.name && { name: validated.name }),
+            ...(validated.description !== undefined && {
+              description: validated.description,
+            }),
+            ...(validated.category && { category: validated.category }),
+            ...(preparedPlaceholders !== undefined && {
+              placeholders: preparedPlaceholders,
+            }),
+            updatedAt: new Date(),
           },
         });
 
-        if (p.components && p.components.length > 0) {
-          await tx.templateComponent.createMany({
-            data: p.components.map((comp, idx) => ({
-              pageId: createdPage.id,
-              type: comp.type,
-              name: comp.name || null,
-              position: JSON.parse(JSON.stringify(comp.position)),
-              dimensions: JSON.parse(JSON.stringify(comp.dimensions)),
-              properties: JSON.parse(JSON.stringify(comp.properties)),
-              dataBinding: comp.dataBinding ? JSON.parse(JSON.stringify(comp.dataBinding)) : undefined,
-              assetId: comp.assetId || null,
-              zIndex: comp.zIndex ?? idx,
-            })),
+        // 2. Clear old pages & components, and replace with incoming clean pages & components
+        await tx.templatePage.deleteMany({
+          where: { templateId },
+        });
+
+        for (const p of preparedPages) {
+          await tx.templatePage.create({
+            data: {
+              id: p.id,
+              templateId,
+              pageNumber: p.pageNumber,
+              width: p.width,
+              height: p.height,
+              background: p.background,
+              metadata: p.metadata,
+              ...(p.components.length > 0
+                ? {
+                    components: {
+                      createMany: {
+                        data: p.components,
+                      },
+                    },
+                  }
+                : {}),
+            },
           });
         }
+      },
+      {
+        maxWait: 15000,
+        timeout: 60000,
       }
-    });
+    );
 
     // Sync TemplateTokenBinding records with all bound/referenced tokens in pages
     await syncTemplateTokenBindings(templateId, validated.pages);
+
+    invalidateCacheTags(CACHE_TAGS.TEMPLATES, CACHE_TAGS.TOKENS);
 
     // Return the fresh template state
     const updated = await prisma.template.findUnique({

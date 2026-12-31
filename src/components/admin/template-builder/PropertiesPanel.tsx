@@ -1448,6 +1448,36 @@ export default function PropertiesPanel() {
                 type="button"
                 onClick={() =>
                   openAssetPicker((asset) => {
+                    const img = new window.Image();
+                    img.onload = () => {
+                      const isUntouchedSquare =
+                        Math.abs(dimensions.width - 50) < 0.2 &&
+                        Math.abs(dimensions.height - 50) < 0.2;
+                      if (isUntouchedSquare && img.naturalWidth > 0 && img.naturalHeight > 0) {
+                        const fittedHeight = Math.max(
+                          6,
+                          Math.round(dimensions.width * (img.naturalHeight / img.naturalWidth) * 10) / 10
+                        );
+                        applyUpdate({
+                          assetId: asset.id,
+                          asset: {
+                            id: asset.id,
+                            name: asset.name,
+                            secureUrl: asset.secureUrl,
+                          },
+                          dimensions: {
+                            width: dimensions.width,
+                            height: fittedHeight,
+                          },
+                          properties: {
+                            ...properties,
+                            url: asset.secureUrl,
+                          },
+                        });
+                      }
+                    };
+                    img.src = asset.secureUrl;
+
                     applyUpdate({
                       assetId: asset.id,
                       asset: {
@@ -1468,6 +1498,48 @@ export default function PropertiesPanel() {
                 <span>Choose from Asset Library</span>
               </button>
             </div>
+
+            <div>
+              <label className="text-slate-500 block mb-1">Image Fit Mode</label>
+              <select
+                value={properties.fit || "contain"}
+                onChange={(e) => handlePropChange("fit", e.target.value)}
+                className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs focus:outline-none"
+              >
+                <option value="contain">Contain (Keep Aspect Ratio)</option>
+                <option value="fill">Fill (Stretch to Box)</option>
+                <option value="cover">Cover (Crop to Fill)</option>
+              </select>
+            </div>
+
+            {(selectedComp.asset?.secureUrl || properties.url) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const src = selectedComp.asset?.secureUrl || properties.url;
+                  if (!src) return;
+                  const img = new window.Image();
+                  img.onload = () => {
+                    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                      const nextH = Math.max(
+                        4,
+                        Math.round(dimensions.width * (img.naturalHeight / img.naturalWidth) * 10) / 10
+                      );
+                      applyUpdate({
+                        dimensions: {
+                          width: dimensions.width,
+                          height: nextH,
+                        },
+                      });
+                    }
+                  };
+                  img.src = src;
+                }}
+                className="w-full rounded border border-slate-200 bg-slate-50 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                Snap Box Height to Image Aspect Ratio
+              </button>
+            )}
 
             {selectedComp.asset && (
               <div className="flex items-center gap-2 p-2 bg-slate-50 rounded border border-slate-200">

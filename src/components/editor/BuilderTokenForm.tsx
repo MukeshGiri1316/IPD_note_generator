@@ -9,6 +9,7 @@ import { FiCpu, FiDatabase, FiRefreshCw, FiSave, FiEye, FiTag } from "react-icon
 interface BuilderTokenFormProps {
   templateId: string;
   admissionId: string;
+  patientId?: string;
   aiTokens: DynamicTokenDTO[];
   systemTokens: DynamicTokenDTO[];
   values: Record<string, string>;
@@ -38,6 +39,12 @@ export default function BuilderTokenForm({
   const feedback = useFeedback();
   const [regeneratingKey, setRegeneratingKey] = useState<string | null>(null);
   const [showSystemFields, setShowSystemFields] = useState(true);
+
+  const isPatientDataToken = (token: DynamicTokenDTO) =>
+    token.key.startsWith("patient.") || token.category === "Patient";
+
+  const visibleAiTokens = aiTokens.filter((t) => !isPatientDataToken(t));
+  const visibleSystemTokens = systemTokens.filter((t) => !isPatientDataToken(t));
 
   const handleFieldChange = (key: string, val: string) => {
     onChangeValues({
@@ -220,20 +227,20 @@ export default function BuilderTokenForm({
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-800 flex items-center gap-1.5">
             <FiCpu className="w-3.5 h-3.5" />
-            AI Clinical Tokens ({aiTokens.length})
+            AI Clinical Tokens ({visibleAiTokens.length})
           </h3>
         </div>
-        {aiTokens.length === 0 ? (
+        {visibleAiTokens.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-xs text-slate-500">
             No AI tokens bound directly to this template canvas.
           </div>
         ) : (
-          <div className="space-y-3">{aiTokens.map(renderTokenCard)}</div>
+          <div className="space-y-3">{visibleAiTokens.map(renderTokenCard)}</div>
         )}
       </div>
 
-      {/* System / Patient Data Tokens */}
-      {systemTokens.length > 0 && (
+      {/* System / Admission Data Tokens (Patient demographics excluded from note editing) */}
+      {visibleSystemTokens.length > 0 && (
         <div className="space-y-3">
           <button
             type="button"
@@ -242,14 +249,14 @@ export default function BuilderTokenForm({
           >
             <FiDatabase className="w-3.5 h-3.5" />
             <span>
-              System / Patient Data Tokens ({systemTokens.length}){" "}
+              System / Admission Tokens ({visibleSystemTokens.length}){" "}
               {showSystemFields ? "▾" : "▸"}
             </span>
           </button>
 
           {showSystemFields && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {systemTokens.map(renderTokenCard)}
+              {visibleSystemTokens.map(renderTokenCard)}
             </div>
           )}
         </div>

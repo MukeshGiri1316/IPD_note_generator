@@ -2,6 +2,7 @@
 
 import React, { useState, use } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import Navbar from "@/components/Navbar";
 import NoteEditorForm from "@/components/editor/NoteEditorForm";
@@ -19,7 +20,15 @@ import {
 import { Loader } from "@/components/ui/Loader";
 import { PageSkeleton } from "@/components/ui/Skeleton";
 import { StatusBar, useFeedback } from "@/components/ui/StatusFeedbackProvider";
-import { FiDownload, FiCheckCircle, FiFileText, FiEdit3, FiClock } from "react-icons/fi";
+import {
+  FiDownload,
+  FiCheckCircle,
+  FiFileText,
+  FiEdit3,
+  FiClock,
+  FiTrash2,
+  FiChevronLeft,
+} from "react-icons/fi";
 
 interface DocumentDetail {
   id: string;
@@ -88,6 +97,7 @@ interface PageProps {
 
 export default function DocumentDetailPage({ params }: PageProps) {
   const { documentId } = use(params);
+  const router = useRouter();
   const queryClient = useQueryClient();
   const feedback = useFeedback();
 
@@ -113,6 +123,7 @@ export default function DocumentDetailPage({ params }: PageProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [previewFontOverride, setPreviewFontOverride] = useState<PreviewFontOverride>({
     mode: "default",
@@ -240,6 +251,37 @@ export default function DocumentDetailPage({ params }: PageProps) {
     }
   };
 
+  const handleDeleteDocument = async () => {
+    if (!doc) return;
+    const ok = await feedback.confirm({
+      title: "Delete Clinical Document",
+      message: `Are you sure you want to permanently delete this document (${doc.admission.ipdNumber} — ${doc.admission.patient.name})? This action cannot be undone.`,
+      confirmText: "Delete Document",
+      variant: "danger",
+    });
+    if (!ok) return;
+
+    try {
+      setIsDeleting(true);
+      const res = await fetch(`/api/documents/${doc.id}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || "Failed to delete document");
+      }
+
+      await queryClient.invalidateQueries({ queryKey: ["documents"] });
+      await queryClient.invalidateQueries({ queryKey: ["patients"] });
+      feedback.success("Document deleted");
+      router.replace("/documents");
+      router.refresh();
+    } catch (err) {
+      feedback.error(err instanceof Error ? err.message : "Error deleting document");
+      setIsDeleting(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-100/80 flex flex-col md:flex-row">
@@ -322,109 +364,162 @@ export default function DocumentDetailPage({ params }: PageProps) {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
+    <div className="min-h-screen bg-slate-100 flex flex-col md:flex-row">
       <Navbar />
 
-      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 overflow-y-auto">
-        {/* Navigation Breadcrumb */}
-        <div className="mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div className="flex items-center gap-2 text-sm text-gray-500">
-            <Link href="/documents" className="hover:text-blue-600">
-              Documents
-            </Link>
-            <span>/</span>
-            <span className="font-semibold text-gray-800">
-              {docTitle} ({doc.admission.ipdNumber})
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleDownloadPdf}
-              disabled={isDownloadingPdf}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              {isDownloadingPdf ? (
-                <Loader variant="inline" size="xs" color="white" label="Generating PDF..." />
-              ) : (
-                <>
-                  <FiDownload className="w-4 h-4" />
-                  <span>Download PDF</span>
-                </>
-              )}
-            </button>
-
-            {canApprove && (
-              <button
-                onClick={handleApprove}
-                disabled={isApproving}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
-              >
-                {isApproving ? (
-                  <Loader variant="inline" size="xs" color="white" label="Approving..." />
-                ) : (
-                  <>
-                    <FiCheckCircle className="w-4 h-4" />
-                    <span>Approve Document</span>
-                  </>
-                )}
-              </button>
-            )}
-          </div>
+      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 overflow-y-auto space-y-6">
+        {/* Back Breadcrumb */}
+        <div className="flex items-center justify-between">
+          <Link
+            href="/documents"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-600 transition-colors"
+          >
+            <FiChevronLeft className="w-4 h-4" />
+            <span>Back to IPD Documents</span>
+          </Link>
         </div>
 
-        {/* Status Header Banner */}
-        <div className="bg-white rounded-lg border border-gray-200 p-6 mb-6 shadow-xs">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        {/* Document Hero Banner */}
+        <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-blue-950 rounded-2xl p-6 text-white shadow-sm space-y-4">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
             <div>
-              <div className="flex items-center gap-3">
-                <h1 className="text-xl font-bold text-gray-900">
-                  {docTitle}
-                </h1>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/20 text-blue-200 border border-blue-400/30 font-mono">
+                  {doc.admission.ipdNumber}
+                </span>
                 <span
-                  className={`px-2.5 py-0.5 rounded text-xs font-semibold ${
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase ${
                     doc.status === "APPROVED"
-                      ? "bg-green-100 text-green-800"
+                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/30"
                       : doc.status === "REVIEWED"
-                      ? "bg-blue-100 text-blue-800"
-                      : "bg-amber-100 text-amber-800"
+                      ? "bg-sky-500/20 text-sky-200 border border-sky-400/30"
+                      : "bg-amber-500/20 text-amber-200 border border-amber-400/30"
                   }`}
                 >
                   {doc.status}
                 </span>
-                <span className="text-xs text-gray-500">
+                <span className="text-xs text-slate-300 font-semibold">
                   v{doc.versions.length}
                 </span>
               </div>
-              <p className="text-xs text-gray-600 mt-1">
-                Patient: <span className="font-semibold">{p.name}</span> ({p.patientNumber}) • IPD:{" "}
-                <span className="font-mono font-semibold">{doc.admission.ipdNumber}</span>
+
+              <h1 className="text-2xl font-bold tracking-tight mt-2">{docTitle}</h1>
+              <p className="text-xs sm:text-sm text-slate-300 mt-1">
+                Patient:{" "}
+                <Link
+                  href={`/patients/${p.id}`}
+                  className="font-semibold text-white underline decoration-blue-400/50 hover:text-blue-200"
+                >
+                  {p.name}
+                </Link>{" "}
+                ({p.patientNumber} • {p.age}y / {p.gender})
               </p>
             </div>
 
-            <div className="text-right text-xs text-gray-500">
-              <p>
-                Author: <span className="font-medium text-gray-800">{doc.createdBy.name}</span>
-              </p>
-              {doc.approvedBy && (
-                <p className="mt-0.5 text-green-700 font-medium">
-                  Approved by Dr. {doc.approvedBy.name} on{" "}
-                  {new Date(doc.approvedAt!).toLocaleDateString()}
-                </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                onClick={handleDownloadPdf}
+                disabled={isDownloadingPdf}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer shadow"
+              >
+                {isDownloadingPdf ? (
+                  <Loader variant="inline" size="xs" color="white" label="Generating PDF..." />
+                ) : (
+                  <>
+                    <FiDownload className="w-4 h-4" />
+                    <span>Download PDF</span>
+                  </>
+                )}
+              </button>
+
+              {canApprove && (
+                <button
+                  onClick={handleApprove}
+                  disabled={isApproving}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer shadow"
+                >
+                  {isApproving ? (
+                    <Loader variant="inline" size="xs" color="white" label="Approving..." />
+                  ) : (
+                    <>
+                      <FiCheckCircle className="w-4 h-4" />
+                      <span>Approve Document</span>
+                    </>
+                  )}
+                </button>
               )}
+
+              <button
+                onClick={handleDeleteDocument}
+                disabled={isDeleting}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-red-600/20 hover:bg-red-600/35 border border-red-400/35 text-red-200 rounded-xl text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                {isDeleting ? (
+                  <Loader variant="inline" size="xs" color="white" label="Deleting..." />
+                ) : (
+                  <>
+                    <FiTrash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-700/70 text-xs text-slate-300">
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
+                Department
+              </span>
+              <span className="font-semibold text-white">
+                {doc.admission.department?.name || "—"}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
+                Consultant In-Charge
+              </span>
+              <span className="font-semibold text-white inline-flex items-center gap-1.5">
+                {resolvedConsultantName || "—"}
+                {resolvedConsultantSig && (
+                  <span className="rounded bg-emerald-500/20 border border-emerald-400/30 px-1.5 py-0.2 text-[10px] text-emerald-200">
+                    Signed ✓
+                  </span>
+                )}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
+                Ward &amp; Bed
+              </span>
+              <span className="font-semibold text-white">
+                {doc.admission.ward?.name || doc.admission.wardName || "—"}
+                {doc.admission.bed?.bedNumber || doc.admission.bedNumber
+                  ? ` · Bed ${doc.admission.bed?.bedNumber || doc.admission.bedNumber}`
+                  : ""}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
+                Author / Approval
+              </span>
+              <span className="font-semibold text-white">
+                {doc.createdBy.name}
+                {doc.approvedBy ? ` • ✓ Dr. ${doc.approvedBy.name}` : ""}
+              </span>
             </div>
           </div>
         </div>
 
         {/* Tabs: Preview / Edit / Version History */}
-        <div className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-xs">
-          <div className="flex border-b border-gray-200">
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
+          <div className="flex border-b border-slate-200 bg-slate-50/70">
             <button
               onClick={() => setActiveTab("preview")}
-              className={`flex items-center gap-1.5 px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
+              className={`flex items-center gap-1.5 px-6 py-3.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors cursor-pointer ${
                 activeTab === "preview"
-                  ? "border-blue-600 text-blue-600"
-                  : "border-transparent text-gray-500 hover:text-gray-700"
+                  ? "border-blue-600 text-blue-700 bg-white"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
               <FiFileText className="w-4 h-4" />
@@ -434,10 +529,10 @@ export default function DocumentDetailPage({ params }: PageProps) {
             {!isApproved && (
               <button
                 onClick={() => setActiveTab("editor")}
-                className={`flex items-center gap-1.5 px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
+                className={`flex items-center gap-1.5 px-6 py-3.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors cursor-pointer ${
                   activeTab === "editor"
-                    ? "border-blue-600 text-blue-600"
-                    : "border-transparent text-gray-500 hover:text-gray-700"
+                    ? "border-blue-600 text-blue-700 bg-white"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
                 }`}
               >
                 <FiEdit3 className="w-4 h-4" />
@@ -447,10 +542,10 @@ export default function DocumentDetailPage({ params }: PageProps) {
 
             <button
               onClick={() => setActiveTab("versions")}
-              className={`flex items-center gap-1.5 px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
+              className={`flex items-center gap-1.5 px-6 py-3.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors cursor-pointer ${
                 activeTab === "versions"
-                  ? "border-blue-600 text-blue-600"
-                  : "border-transparent text-gray-500 hover:text-gray-700"
+                  ? "border-blue-600 text-blue-700 bg-white"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
               <FiClock className="w-4 h-4" />
@@ -491,6 +586,7 @@ export default function DocumentDetailPage({ params }: PageProps) {
                 <BuilderTokenForm
                   templateId={doc.template.id}
                   admissionId={doc.admission.id}
+                  patientId={p.id}
                   aiTokens={boundTokens?.aiTokens || []}
                   systemTokens={boundTokens?.systemTokens || []}
                   values={activeContent}

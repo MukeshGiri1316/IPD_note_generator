@@ -27,36 +27,44 @@ export async function PUT(
     const body = await request.json();
     const { components } = BatchComponentsSchema.parse(body);
 
+    const preparedComponents = components.map((comp, idx) => ({
+      id: comp.id && comp.id.length > 10 ? comp.id : undefined,
+      pageId,
+      type: comp.type,
+      name: comp.name || null,
+      position: JSON.parse(JSON.stringify(comp.position)),
+      dimensions: JSON.parse(JSON.stringify(comp.dimensions)),
+      properties: JSON.parse(JSON.stringify(comp.properties)),
+      dataBinding: comp.dataBinding ? JSON.parse(JSON.stringify(comp.dataBinding)) : undefined,
+      assetId: comp.assetId || null,
+      zIndex: comp.zIndex ?? idx,
+    }));
+
     // Save in transaction: clean up removed components and upsert/create current
-    await prisma.$transaction(async (tx) => {
-      // Delete existing components for this page
-      await tx.templateComponent.deleteMany({
-        where: { pageId },
-      });
-
-      // Insert fresh batch
-      if (components.length > 0) {
-        await tx.templateComponent.createMany({
-          data: components.map((comp, idx) => ({
-            id: comp.id && comp.id.length > 10 ? comp.id : undefined,
-            pageId,
-            type: comp.type,
-            name: comp.name || null,
-            position: JSON.parse(JSON.stringify(comp.position)),
-            dimensions: JSON.parse(JSON.stringify(comp.dimensions)),
-            properties: JSON.parse(JSON.stringify(comp.properties)),
-            dataBinding: comp.dataBinding ? JSON.parse(JSON.stringify(comp.dataBinding)) : undefined,
-            assetId: comp.assetId || null,
-            zIndex: comp.zIndex ?? idx,
-          })),
+    await prisma.$transaction(
+      async (tx) => {
+        // Delete existing components for this page
+        await tx.templateComponent.deleteMany({
+          where: { pageId },
         });
-      }
 
-      await tx.template.update({
-        where: { id: templateId },
-        data: { updatedAt: new Date() },
-      });
-    });
+        // Insert fresh batch
+        if (preparedComponents.length > 0) {
+          await tx.templateComponent.createMany({
+            data: preparedComponents,
+          });
+        }
+
+        await tx.template.update({
+          where: { id: templateId },
+          data: { updatedAt: new Date() },
+        });
+      },
+      {
+        maxWait: 15000,
+        timeout: 45000,
+      }
+    );
 
     const savedComponents = await prisma.templateComponent.findMany({
       where: { pageId },

@@ -197,34 +197,36 @@ export default function PreviewModal() {
         </div>
 
         {/* Exact Paper-Sized Scaled Preview Viewport */}
-        <div className="flex-1 overflow-auto bg-surface-subtle p-6 flex justify-center items-start">
+        <div className="flex-1 overflow-auto bg-surface-subtle p-6">
           {loading ? (
             <div className="flex h-full items-center justify-center">
               <Loader size="md" label="Rendering preview with patient data..." />
             </div>
           ) : (
-            <div
-              className="mx-auto shrink-0"
-              style={{
-                width: `${paperMetrics.widthMm}mm`,
-                height: `${paperMetrics.totalHeightMm}mm`,
-                transform: `scale(${previewZoom})`,
-                transformOrigin: "top center",
-                marginBottom:
-                  previewZoom < 1
-                    ? `-${Math.max(0, Math.round((1 - previewZoom) * unscaledHeightPx))}px`
-                    : `${Math.round((previewZoom - 1) * unscaledHeightPx) + 24}px`,
-              }}
-            >
-              <iframe
-                srcDoc={previewHtml}
-                title="Template Document Preview"
-                className="w-full h-full bg-white shadow-2xl border border-slate-300 block"
+            <div className="min-w-full w-fit flex justify-center">
+              <div
+                className="shrink-0"
                 style={{
                   width: `${paperMetrics.widthMm}mm`,
                   height: `${paperMetrics.totalHeightMm}mm`,
+                  transform: `scale(${previewZoom})`,
+                  transformOrigin: "top center",
+                  marginBottom:
+                    previewZoom < 1
+                      ? `-${Math.max(0, Math.round((1 - previewZoom) * unscaledHeightPx))}px`
+                      : `${Math.round((previewZoom - 1) * unscaledHeightPx) + 24}px`,
                 }}
-              />
+              >
+                <iframe
+                  srcDoc={previewHtml}
+                  title="Template Document Preview"
+                  className="w-full h-full bg-white shadow-2xl border-0 ring-1 ring-slate-300 block"
+                  style={{
+                    width: `${paperMetrics.widthMm}mm`,
+                    height: `${paperMetrics.totalHeightMm}mm`,
+                  }}
+                />
+              </div>
             </div>
           )}
         </div>

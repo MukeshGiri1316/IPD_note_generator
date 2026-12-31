@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
       }
 
       return created;
-    });
+    }, { maxWait: 10000, timeout: 30000 });
 
     await createAuditLog({
       userId: session.userId,

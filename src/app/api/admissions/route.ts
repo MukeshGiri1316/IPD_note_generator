@@ -30,6 +30,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Patient not found" }, { status: 404 });
     }
 
+    // Prevent admitting a patient who already has an active admission
+    const activeAdmission = await prisma.admission.findFirst({
+      where: { patientId: data.patientId, status: "ACTIVE" },
+      select: { id: true, ipdNumber: true },
+    });
+    if (activeAdmission) {
+      return NextResponse.json(
+        {
+          error: `Patient is already admitted under active IPD ${activeAdmission.ipdNumber}. Please discharge or update the existing admission first.`,
+        },
+        { status: 409 }
+      );
+    }
+
     // Check duplicate IPD number
     const existing = await prisma.admission.findUnique({
       where: { ipdNumber: data.ipdNumber },

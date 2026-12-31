@@ -47,7 +47,7 @@ import {
   FiEdit3,
 } from "react-icons/fi";
 
-const MM_SCALE = 3.8;
+const MM_SCALE = 3.7795275591;
 const MAX_HISTORY = 50;
 
 function genChildId(): string {

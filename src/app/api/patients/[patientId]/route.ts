@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { PatientUpdateSchema } from "@/lib/validation/patient";
 import { requireSession } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 
 interface RouteParams {
   params: Promise<{ patientId: string }>;
@@ -89,6 +90,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       entityId: patientId,
       metadata: { updatedFields: Object.keys(parsed.data) },
     });
+
+    invalidateCacheTags(CACHE_TAGS.DASHBOARD, CACHE_TAGS.PATIENTS);
 
     return NextResponse.json({ success: true, patient: updated });
   } catch (error) {

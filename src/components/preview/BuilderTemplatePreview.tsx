@@ -182,29 +182,31 @@ export default function BuilderTemplatePreview({
           <Loader size="md" label="Rendering document preview..." />
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-300 bg-slate-200/80 overflow-auto p-4 flex justify-center max-h-[820px]">
-          <div
-            className="shrink-0"
-            style={{
-              width: `${widthMm}mm`,
-              height: `${totalHeightMm}mm`,
-              transform: `scale(${scale})`,
-              transformOrigin: "top center",
-              marginBottom:
-                scale < 1
-                  ? `-${Math.max(0, Math.round((1 - scale) * unscaledHeightPx))}px`
-                  : "16px",
-            }}
-          >
-            <iframe
-              title="Builder Note Document Preview"
-              srcDoc={html}
-              className="w-full h-full bg-white rounded shadow-lg border-0 block"
+        <div className="rounded-xl border border-slate-300 bg-slate-200/80 overflow-auto p-4 max-h-[820px]">
+          <div className="min-w-full w-fit flex justify-center">
+            <div
+              className="shrink-0"
               style={{
                 width: `${widthMm}mm`,
                 height: `${totalHeightMm}mm`,
+                transform: `scale(${scale})`,
+                transformOrigin: "top center",
+                marginBottom:
+                  scale < 1
+                    ? `-${Math.max(0, Math.round((1 - scale) * unscaledHeightPx))}px`
+                    : "16px",
               }}
-            />
+            >
+              <iframe
+                title="Builder Note Document Preview"
+                srcDoc={html}
+                className="w-full h-full bg-white rounded shadow-lg border-0 block"
+                style={{
+                  width: `${widthMm}mm`,
+                  height: `${totalHeightMm}mm`,
+                }}
+              />
+            </div>
           </div>
         </div>
       )}

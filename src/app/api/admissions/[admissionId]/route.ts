@@ -124,6 +124,18 @@ export async function PUT(
 
     const data = parsed.data;
 
+    if (data.ipdNumber && data.ipdNumber !== existing.ipdNumber) {
+      const duplicateIpd = await prisma.admission.findUnique({
+        where: { ipdNumber: data.ipdNumber },
+      });
+      if (duplicateIpd && duplicateIpd.id !== admissionId) {
+        return NextResponse.json(
+          { error: `Admission with IPD number "${data.ipdNumber}" already exists` },
+          { status: 409 }
+        );
+      }
+    }
+
     const resolvedDoctor = data.consultantId
       ? await prisma.consultantDoctor.findUnique({ where: { id: data.consultantId } })
       : null;
@@ -134,10 +146,18 @@ export async function PUT(
       ? await prisma.bed.findUnique({ where: { id: data.bedId } })
       : null;
 
+    const targetStatus = (data.status ?? existing.status) as AdmissionStatus;
+    const targetBedId =
+      data.bedId !== undefined ? data.bedId || null : existing.bedId;
+
     const updated = await prisma.$transaction(async (tx) => {
       const next = await tx.admission.update({
         where: { id: admissionId },
         data: {
+          ...(data.ipdNumber !== undefined && { ipdNumber: data.ipdNumber }),
+          ...(data.admissionDate !== undefined && data.admissionDate && {
+            admissionDate: new Date(data.admissionDate),
+          }),
           ...(data.dischargeDate !== undefined && {
             dischargeDate: data.dischargeDate ? new Date(data.dischargeDate) : null,
           }),
@@ -173,15 +193,23 @@ export async function PUT(
       });
 
       // Release previous bed if bed changed or admission discharged
-      if (existing.bedId && (data.bedId !== undefined && data.bedId !== existing.bedId || data.status === "DISCHARGED")) {
+      if (
+        existing.bedId &&
+        (existing.bedId !== targetBedId || targetStatus === "DISCHARGED")
+      ) {
         await tx.bed.update({
           where: { id: existing.bedId },
           data: { status: "AVAILABLE" },
         });
       }
-      if (data.bedId && data.bedId !== existing.bedId && data.status !== "DISCHARGED") {
+      // Mark active bed as occupied when newly assigned or admission re-activated
+      if (
+        targetBedId &&
+        targetStatus !== "DISCHARGED" &&
+        (targetBedId !== existing.bedId || existing.status === "DISCHARGED")
+      ) {
         await tx.bed.update({
-          where: { id: data.bedId },
+          where: { id: targetBedId },
           data: { status: "OCCUPIED" },
         });
       }
@@ -201,7 +229,8 @@ export async function PUT(
       CACHE_TAGS.DASHBOARD,
       CACHE_TAGS.PATIENTS,
       CACHE_TAGS.MASTER_DATA,
-      CACHE_TAGS.BEDS
+      CACHE_TAGS.BEDS,
+      CACHE_TAGS.DOCUMENTS
     );
 
     return NextResponse.json({ success: true, admission: updated });

@@ -24,51 +24,70 @@ export async function POST(
       return NextResponse.json({ error: "Invalid snapshot data format" }, { status: 400 });
     }
 
-    await prisma.$transaction(async (tx) => {
-      // Clear current pages & components
-      await tx.templatePage.deleteMany({
-        where: { templateId },
-      });
+    const preparedPages = snapshot.pages.map((p: any) => ({
+      pageNumber: p.pageNumber,
+      width: p.width || 210,
+      height: p.height || 297,
+      background: p.background || "#ffffff",
+      metadata: p.metadata ? JSON.parse(JSON.stringify(p.metadata)) : undefined,
+      components: Array.isArray(p.components)
+        ? p.components.map((comp: any, idx: number) => ({
+            type: comp.type,
+            name: comp.name || null,
+            position: comp.position,
+            dimensions: comp.dimensions,
+            properties: comp.properties,
+            dataBinding: comp.dataBinding,
+            assetId: comp.assetId || null,
+            zIndex: comp.zIndex ?? idx,
+          }))
+        : [],
+    }));
 
-      // Restore pages & components from snapshot
-      for (const p of snapshot.pages) {
-        const restoredPage = await tx.templatePage.create({
-          data: {
-            templateId,
-            pageNumber: p.pageNumber,
-            width: p.width || 210,
-            height: p.height || 297,
-            background: p.background || "#ffffff",
-            metadata: p.metadata ? JSON.parse(JSON.stringify(p.metadata)) : undefined,
-          },
+    await prisma.$transaction(
+      async (tx) => {
+        // Clear current pages & components
+        await tx.templatePage.deleteMany({
+          where: { templateId },
         });
 
-        if (Array.isArray(p.components) && p.components.length > 0) {
-          await tx.templateComponent.createMany({
-            data: p.components.map((comp: any, idx: number) => ({
-              pageId: restoredPage.id,
-              type: comp.type,
-              name: comp.name || null,
-              position: comp.position,
-              dimensions: comp.dimensions,
-              properties: comp.properties,
-              dataBinding: comp.dataBinding,
-              assetId: comp.assetId || null,
-              zIndex: comp.zIndex ?? idx,
-            })),
+        // Restore pages & components from snapshot
+        for (const p of preparedPages) {
+          await tx.templatePage.create({
+            data: {
+              templateId,
+              pageNumber: p.pageNumber,
+              width: p.width,
+              height: p.height,
+              background: p.background,
+              metadata: p.metadata,
+              ...(p.components.length > 0
+                ? {
+                    components: {
+                      createMany: {
+                        data: p.components,
+                      },
+                    },
+                  }
+                : {}),
+            },
           });
         }
-      }
 
-      // Mark template as DRAFT (editing draft of restored version)
-      await tx.template.update({
-        where: { id: templateId },
-        data: {
-          status: "DRAFT",
-          updatedAt: new Date(),
-        },
-      });
-    });
+        // Mark template as DRAFT (editing draft of restored version)
+        await tx.template.update({
+          where: { id: templateId },
+          data: {
+            status: "DRAFT",
+            updatedAt: new Date(),
+          },
+        });
+      },
+      {
+        maxWait: 15000,
+        timeout: 60000,
+      }
+    );
 
     await createAuditLog({
       userId: user.userId,
