@@ -17,6 +17,9 @@ import {
 } from "@/lib/ai/diagnosis-protocol";
 import { DischargeSummaryInput } from "@/lib/ai/prompts/discharge-summary";
 import { DoctorInitialAssessmentInput } from "@/lib/ai/prompts/doctor-initial-assessment";
+import { AIUsageMetrics, getAIConfig } from "@/lib/ai/client";
+import { recordAiUsage } from "@/lib/ai/usage-service";
+import { ensureDefaultTemplates } from "@/lib/seed-template";
 
 export async function POST(request: NextRequest) {
   try {
@@ -67,6 +70,29 @@ export async function POST(request: NextRequest) {
           mode,
         });
 
+        const source = result.generationSource || mode;
+        const usageMetrics: AIUsageMetrics = result.usage || {
+          provider: "gemini",
+          model: source === "protocol" ? "diagnosis-protocol" : "clinical-cache",
+          promptTokens: 0,
+          completionTokens: 0,
+          totalTokens: 0,
+        };
+
+        const usageLogId = await recordAiUsage({
+          userId: session.userId,
+          patientId: admission.patientId,
+          admissionId,
+          templateId: builderTemplate.id,
+          provider: usageMetrics.provider,
+          model: usageMetrics.model,
+          operation: "BUILDER_NOTE",
+          promptTokens: usageMetrics.promptTokens,
+          completionTokens: usageMetrics.completionTokens,
+          totalTokens: usageMetrics.totalTokens,
+          isCached: source !== "ai" || usageMetrics.totalTokens === 0,
+        });
+
         await createAuditLog({
           userId: session.userId,
           action: "AI_GENERATE_BUILDER_NOTE",
@@ -77,14 +103,17 @@ export async function POST(request: NextRequest) {
             templateName: builderTemplate.name,
             aiTokenCount: result.aiTokens.length,
             systemTokenCount: result.systemTokens.length,
-            generationSource: result.generationSource || mode,
+            generationSource: source,
+            totalTokens: usageMetrics.totalTokens,
           },
         });
 
         return NextResponse.json({
           success: true,
           isBuilderTemplate: true,
-          generationSource: result.generationSource || "ai",
+          generationSource: source,
+          usageLogId,
+          usage: usageMetrics,
           content: result.contentDictionary,
           aiContent: result.aiContent,
           systemContent: result.systemContent,
@@ -96,6 +125,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    await ensureDefaultTemplates();
+    const resolvedBuiltInTemplate = await prisma.template.findUnique({
+      where: { slug: templateSlug },
+      select: { id: true },
+    });
+
     const isDoctorAssessment = templateSlug === "doctor-initial-assessment";
     const boundCommonSymptoms = Array.isArray(admission.diagnosis?.commonSymptoms)
       ? (admission.diagnosis?.commonSymptoms as string[])
@@ -103,6 +138,7 @@ export async function POST(request: NextRequest) {
 
     let generated: Record<string, string>;
     let generationSource: "ai" | "cache" | "protocol" = "ai";
+    let usageMetrics: AIUsageMetrics | undefined;
 
     if (mode === "protocol") {
       generated = buildProtocolNoteFromDiagnosis({
@@ -158,7 +194,8 @@ export async function POST(request: NextRequest) {
         };
 
         const result = await generateDoctorInitialAssessment(assessmentInput);
-        generated = result as Record<string, string>;
+        generated = result.content as Record<string, string>;
+        usageMetrics = result.usage;
         setCachedClinicalGeneration(cacheKey, generated);
       } else {
         const aiInput: DischargeSummaryInput = {
@@ -187,22 +224,56 @@ export async function POST(request: NextRequest) {
         };
 
         const result = await generateDischargeSummary(aiInput);
-        generated = result as Record<string, string>;
+        generated = result.content as Record<string, string>;
+        usageMetrics = result.usage;
         setCachedClinicalGeneration(cacheKey, generated);
       }
     }
+
+    let safeProvider = "gemini";
+    let safeModel = generationSource === "protocol" ? "diagnosis-protocol" : "clinical-cache";
+    if (!usageMetrics && generationSource === "ai") {
+      try {
+        const cfg = getAIConfig();
+        safeProvider = cfg.provider;
+        safeModel = cfg.model;
+      } catch {}
+    } else if (usageMetrics) {
+      safeProvider = usageMetrics.provider;
+      safeModel = usageMetrics.model;
+    }
+
+    const usageLogId = await recordAiUsage({
+      userId: session.userId,
+      patientId: admission.patientId,
+      admissionId,
+      templateId: resolvedBuiltInTemplate?.id || null,
+      provider: safeProvider,
+      model: safeModel,
+      operation: "FULL_NOTE",
+      promptTokens: usageMetrics?.promptTokens || 0,
+      completionTokens: usageMetrics?.completionTokens || 0,
+      totalTokens: usageMetrics?.totalTokens || 0,
+      isCached: generationSource !== "ai" || !usageMetrics?.totalTokens,
+    });
 
     await createAuditLog({
       userId: session.userId,
       action: "AI_NOTE_GENERATED",
       entityType: "Admission",
       entityId: admissionId,
-      metadata: { templateKey: templateSlug, generationSource },
+      metadata: {
+        templateKey: templateSlug,
+        generationSource,
+        totalTokens: usageMetrics?.totalTokens || 0,
+      },
     });
 
     return NextResponse.json({
       success: true,
       generationSource,
+      usageLogId,
+      usage: usageMetrics || null,
       content: generated,
     });
   } catch (error) {

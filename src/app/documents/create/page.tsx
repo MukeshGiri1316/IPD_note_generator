@@ -195,6 +195,7 @@ function CreateDocumentContent() {
   const [aiContent, setAiContent] = useState<Record<string, string>>(() =>
     getDefaultContentForTemplate("discharge-summary")
   );
+  const [pendingUsageLogIds, setPendingUsageLogIds] = useState<string[]>([]);
 
   const [hasGenerated, setHasGenerated] = useState(false);
 
@@ -203,6 +204,7 @@ function CreateDocumentContent() {
     setHasGenerated(false);
     setSuccessBanner(null);
     setGenerationError(null);
+    setPendingUsageLogIds([]);
 
     if (selectionValue.startsWith("builder:")) {
       const bId = selectionValue.replace("builder:", "");
@@ -319,6 +321,9 @@ function CreateDocumentContent() {
       }
 
       setAiContent(normalizedContent);
+      if (data.usageLogId) {
+        setPendingUsageLogIds((prev) => [...prev, String(data.usageLogId)]);
+      }
       setHasGenerated(true);
       const templateName =
         activeBuilderTemplate?.name ||
@@ -358,6 +363,7 @@ function CreateDocumentContent() {
           generatedContent: aiContent,
           finalContent: updatedContent,
           status: "DRAFT",
+          ...(pendingUsageLogIds.length > 0 ? { usageLogIds: pendingUsageLogIds } : {}),
         }),
       });
 
@@ -643,6 +649,9 @@ function CreateDocumentContent() {
                       setAiContent(updated);
                       setActiveTab("preview");
                     }}
+                    onUsageLogged={(id) =>
+                      setPendingUsageLogIds((prev) => [...prev, id])
+                    }
                     isSaving={isSaving}
                   />
                 ) : (
@@ -657,6 +666,9 @@ function CreateDocumentContent() {
                       setAiContent(updated);
                       setActiveTab("preview");
                     }}
+                    onUsageLogged={(id) =>
+                      setPendingUsageLogIds((prev) => [...prev, id])
+                    }
                     isSaving={isSaving}
                   />
                 )

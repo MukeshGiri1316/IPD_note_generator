@@ -1,4 +1,4 @@
-import { completeChat } from "./client";
+import { AIUsageMetrics, completeChatWithUsage } from "./client";
 import {
   buildSystemPrompt,
   buildUserPrompt,
@@ -315,8 +315,8 @@ function extractDoctorAssessmentJson(
  */
 export async function generateDischargeSummary(
   input: DischargeSummaryInput
-): Promise<DischargeSummaryAIContent> {
-  const content = await completeChat({
+): Promise<{ content: DischargeSummaryAIContent; usage: AIUsageMetrics }> {
+  const completion = await completeChatWithUsage({
     systemPrompt: buildSystemPrompt(),
     userPrompt: buildUserPrompt(input),
     jsonMode: true,
@@ -324,7 +324,10 @@ export async function generateDischargeSummary(
     maxTokens: 2500,
   });
 
-  return extractDischargeJson(content, input);
+  return {
+    content: extractDischargeJson(completion.content, input),
+    usage: completion.usage,
+  };
 }
 
 /**
@@ -332,8 +335,8 @@ export async function generateDischargeSummary(
  */
 export async function generateDoctorInitialAssessment(
   input: DoctorInitialAssessmentInput
-): Promise<DoctorInitialAssessmentAIContent> {
-  const content = await completeChat({
+): Promise<{ content: DoctorInitialAssessmentAIContent; usage: AIUsageMetrics }> {
+  const completion = await completeChatWithUsage({
     systemPrompt: buildDoctorInitialAssessmentSystemPrompt(),
     userPrompt: buildDoctorInitialAssessmentUserPrompt(input),
     jsonMode: true,
@@ -341,7 +344,10 @@ export async function generateDoctorInitialAssessment(
     maxTokens: 2500,
   });
 
-  return extractDoctorAssessmentJson(content, input);
+  return {
+    content: extractDoctorAssessmentJson(completion.content, input),
+    usage: completion.usage,
+  };
 }
 
 /**
@@ -352,7 +358,7 @@ export async function regenerateSection(
   sectionKey: string,
   sectionLabel: string,
   templateSlug: string = "discharge-summary"
-): Promise<string> {
+): Promise<{ content: string; usage: AIUsageMetrics }> {
   const isDoctorAssessment = templateSlug === "doctor-initial-assessment";
 
   const systemPrompt = isDoctorAssessment
@@ -371,7 +377,7 @@ export async function regenerateSection(
         sectionLabel
       );
 
-  const content = await completeChat({
+  const completion = await completeChatWithUsage({
     systemPrompt,
     userPrompt,
     jsonMode: true,
@@ -379,13 +385,13 @@ export async function regenerateSection(
     maxTokens: 800,
   });
 
-  const trimmed = content.trim();
+  const trimmed = completion.content.trim();
 
   // Try direct parse
   try {
     const parsed = JSON.parse(trimmed);
     if (parsed[sectionKey] && typeof parsed[sectionKey] === "string") {
-      return parsed[sectionKey].trim();
+      return { content: parsed[sectionKey].trim(), usage: completion.usage };
     }
   } catch {
     // Continue
@@ -396,7 +402,7 @@ export async function regenerateSection(
     const sanitized = cleanJsonString(trimmed);
     const parsed = JSON.parse(sanitized);
     if (parsed[sectionKey] && typeof parsed[sectionKey] === "string") {
-      return parsed[sectionKey].trim();
+      return { content: parsed[sectionKey].trim(), usage: completion.usage };
     }
   } catch {
     // Continue
@@ -406,14 +412,20 @@ export async function regenerateSection(
   const regex = new RegExp(`"${sectionKey}"\\s*:\\s*"([\\s\\S]*?)(?="\\s*,|"\\s*}|$)`, "i");
   const match = trimmed.match(regex);
   if (match && match[1]) {
-    return match[1].replace(/\\n/g, "\n").replace(/\\"/g, '"').trim();
+    return {
+      content: match[1].replace(/\\n/g, "\n").replace(/\\"/g, '"').trim(),
+      usage: completion.usage,
+    };
   }
 
   // Fallback: return cleaned content directly if plain text was returned
   const cleanedText = trimmed.replace(/```(?:json)?/g, "").replace(/```/g, "").trim();
   if (cleanedText && !cleanedText.startsWith("{")) {
-    return cleanedText;
+    return { content: cleanedText, usage: completion.usage };
   }
 
-  return "Regenerated clinical content updated based on diagnosis.";
+  return {
+    content: "Regenerated clinical content updated based on diagnosis.",
+    usage: completion.usage,
+  };
 }

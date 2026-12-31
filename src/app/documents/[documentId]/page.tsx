@@ -587,6 +587,7 @@ export default function DocumentDetailPage({ params }: PageProps) {
                   templateId={doc.template.id}
                   admissionId={doc.admission.id}
                   patientId={p.id}
+                  documentId={doc.id}
                   aiTokens={boundTokens?.aiTokens || []}
                   systemTokens={boundTokens?.systemTokens || []}
                   values={activeContent}
@@ -601,6 +602,7 @@ export default function DocumentDetailPage({ params }: PageProps) {
               ) : (
                 <NoteEditorForm
                   admissionId={doc.admission.id}
+                  documentId={doc.id}
                   templateSlug={templateSlug}
                   initialContent={activeContent}
                   onChangeContent={(updated) => setDraftContent(updated)}

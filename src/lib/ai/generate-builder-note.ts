@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { completeChat } from "./client";
+import { AIUsageMetrics, completeChatWithUsage } from "./client";
 import {
   assembleGenerationPrompts,
   formatPatientClinicalContext,
@@ -145,6 +145,7 @@ export async function generateNoteForBuilderTemplate(params: {
   aiTokens: DynamicTokenDTO[];
   systemTokens: DynamicTokenDTO[];
   generationSource?: "ai" | "cache" | "protocol";
+  usage?: AIUsageMetrics;
 }> {
   const admission = await prisma.admission.findUnique({
     where: { id: params.admissionId },
@@ -165,6 +166,7 @@ export async function generateNoteForBuilderTemplate(params: {
   const systemContent = resolveSystemTokensForAdmission(admission, assembled.systemTokens);
   const aiContent: Record<string, unknown> = {};
   let generationSource: "ai" | "cache" | "protocol" = "ai";
+  let usage: AIUsageMetrics | undefined;
 
   if (params.mode === "protocol" && assembled.aiTokens.length > 0) {
     const proto = buildProtocolNoteFromDiagnosis({
@@ -203,7 +205,7 @@ export async function generateNoteForBuilderTemplate(params: {
       parsed = cached;
       generationSource = "cache";
     } else {
-      const rawResponse = await completeChat({
+      const completion = await completeChatWithUsage({
         systemPrompt: assembled.systemPrompt,
         userPrompt: assembled.userPrompt,
         jsonMode: true,
@@ -211,7 +213,8 @@ export async function generateNoteForBuilderTemplate(params: {
         maxTokens: assembled.baseConfig.maxTokens ?? 3000,
       });
 
-      parsed = parseJsonObjectLenient(rawResponse);
+      usage = completion.usage;
+      parsed = parseJsonObjectLenient(completion.content);
       if (!params.customInstruction && Object.keys(parsed).length > 0) {
         setCachedClinicalGeneration(cacheKey, parsed);
       }
@@ -254,6 +257,7 @@ export async function generateNoteForBuilderTemplate(params: {
     aiTokens: assembled.aiTokens,
     systemTokens: assembled.systemTokens,
     generationSource,
+    usage,
   };
 }
 
@@ -266,7 +270,7 @@ export async function regenerateTokenForBuilderTemplate(params: {
   admissionId: string;
   tokenKey: string;
   customInstruction?: string;
-}): Promise<string> {
+}): Promise<{ content: string; usage: AIUsageMetrics }> {
   const admission = await prisma.admission.findUnique({
     where: { id: params.admissionId },
     include: ADMISSION_FULL_INCLUDE,
@@ -303,7 +307,7 @@ ${optionsRule}
 ${targetToken?.description ? `Guidance: ${targetToken.description}` : ""}
 Return valid JSON: { "${params.tokenKey}": "<generated text>" }`;
 
-  const rawResponse = await completeChat({
+  const completion = await completeChatWithUsage({
     systemPrompt: assembled.systemPrompt,
     userPrompt,
     jsonMode: true,
@@ -311,7 +315,7 @@ Return valid JSON: { "${params.tokenKey}": "<generated text>" }`;
     maxTokens: 900,
   });
 
-  const parsed = parseJsonObjectLenient(rawResponse);
+  const parsed = parseJsonObjectLenient(completion.content);
   let val = parsed[params.tokenKey];
 
   if (val === undefined) {
@@ -319,13 +323,12 @@ Return valid JSON: { "${params.tokenKey}": "<generated text>" }`;
     if (typeof firstVal === "string") val = firstVal;
   }
 
+  let resolvedText = targetToken?.fallback || "Clinical assessment updated.";
   if (typeof val === "string") {
-    return enforceWordLimit(val.trim(), effectiveLimit);
+    resolvedText = enforceWordLimit(val.trim(), effectiveLimit);
+  } else if (val !== undefined && val !== null) {
+    resolvedText = JSON.stringify(val);
   }
 
-  if (val !== undefined && val !== null) {
-    return JSON.stringify(val);
-  }
-
-  return targetToken?.fallback || "Clinical assessment updated.";
+  return { content: resolvedText, usage: completion.usage };
 }

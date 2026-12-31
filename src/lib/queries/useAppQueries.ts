@@ -41,6 +41,7 @@ export const QUERY_KEYS = {
   adminWardLocations: ["admin", "ward-locations"] as const,
   adminWards: (locationId = "all") => ["admin", "wards", locationId] as const,
   adminBeds: (wardId = "all") => ["admin", "beds", wardId] as const,
+  adminAiUsage: ["admin", "ai-usage"] as const,
 };
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -299,5 +300,13 @@ export function useAdminBedsQuery(wardId?: string) {
     queryKey: QUERY_KEYS.adminBeds(wardId || "all"),
     queryFn: () => fetchJson<{ beds: any[] }>(`/api/admin/beds${qs}`),
     staleTime: 2 * 60 * 1000,
+  });
+}
+
+export function useAdminAiUsageQuery() {
+  return useQuery({
+    queryKey: QUERY_KEYS.adminAiUsage,
+    queryFn: () => fetchJson<any>("/api/admin/ai-usage"),
+    staleTime: 30 * 1000,
   });
 }

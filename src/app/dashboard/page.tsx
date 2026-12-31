@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import { getCachedDashboardData } from "@/lib/cache/server-cache";
+import { getDashboardAiUsageSummary } from "@/lib/ai/usage-service";
 import { requireSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import {
@@ -9,13 +10,14 @@ import {
   HiOutlineDocumentText,
   HiOutlineUserPlus,
   HiOutlineSparkles,
-  HiOutlineBeaker,
-  HiOutlinePaintBrush,
   HiOutlineArrowRight,
   HiOutlinePlus,
   HiOutlineClock,
   HiOutlineCalendarDays,
   HiOutlineShieldCheck,
+  HiOutlineCpuChip,
+  HiOutlineCurrencyDollar,
+  HiOutlineChartBarSquare,
 } from "react-icons/hi2";
 import { TbBed } from "react-icons/tb";
 
@@ -27,13 +29,14 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  // Fetch cached summary counts & recent admissions (revalidated automatically on mutations)
-  const {
-    patientCount,
-    activeAdmissionCount,
-    documentCount,
-    recentAdmissions,
-  } = await getCachedDashboardData();
+  // Fetch cached summary counts & AI usage snapshot (revalidated automatically on mutations)
+  const [
+    { patientCount, activeAdmissionCount, documentCount, recentAdmissions },
+    aiUsage,
+  ] = await Promise.all([
+    getCachedDashboardData(),
+    getDashboardAiUsageSummary(),
+  ]);
 
   const todayFormatted = new Intl.DateTimeFormat("en-US", {
     weekday: "long",
@@ -176,88 +179,158 @@ export default async function DashboardPage() {
           </div>
         </div>
 
-        {/* Quick Actions Panel */}
+        {/* AI Token Usage & Cost Summary Panel (Replaces Quick Actions) */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 mb-8 shadow-xs">
-          <div className="flex items-center justify-between mb-5">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                Clinical Quick Actions
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Fast shortcuts for daily hospital workflow
-              </p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center">
+                <HiOutlineCpuChip className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                  AI Token Usage Snapshot
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Daily, weekly &amp; monthly LLM consumption, top template average, and monthly cost setup
+                </p>
+              </div>
             </div>
+
+            {session.role === "ADMIN" && (
+              <Link
+                href="/admin/ai-usage"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-blue-700 px-4 py-2 text-xs font-semibold text-white shadow-2xs transition-colors shrink-0"
+              >
+                <HiOutlineChartBarSquare className="w-4 h-4 text-blue-300" />
+                <span>View Detailed AI Usage</span>
+                <HiOutlineArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Link
-              href="/patients/new"
-              className="group flex items-start gap-3.5 p-4 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 transition-all"
-            >
-              <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 group-hover:scale-105 transition-transform flex-shrink-0">
-                <HiOutlineUserPlus className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-800 group-hover:text-blue-600 transition-colors">
-                  Add New Patient
-                </p>
-                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                  Register demographics, contact, and ID
-                </p>
-              </div>
-            </Link>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Tokens Used Today
+              </p>
+              <p className="text-2xl font-extrabold text-slate-900 mt-1.5 font-mono">
+                {aiUsage.todayTokens.toLocaleString()}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Week:{" "}
+                <span className="font-semibold text-slate-700">
+                  {aiUsage.weekTokens.toLocaleString()}
+                </span>{" "}
+                tokens
+              </p>
+            </div>
 
-            <Link
-              href="/documents/create"
-              className="group flex items-start gap-3.5 p-4 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition-all"
-            >
-              <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100 group-hover:scale-105 transition-transform flex-shrink-0">
-                <HiOutlineSparkles className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-800 group-hover:text-indigo-600 transition-colors">
-                  Generate IPD Note
-                </p>
-                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                  AI-assisted discharge & doctor assessment
-                </p>
-              </div>
-            </Link>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Tokens Used This Month
+              </p>
+              <p className="text-2xl font-extrabold text-indigo-700 mt-1.5 font-mono">
+                {aiUsage.monthTokens.toLocaleString()}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                {aiUsage.monthCalls} AI calls • {aiUsage.savedZeroAiCalls} cache/protocol saves
+              </p>
+            </div>
 
-            <Link
-              href="/lab-generator"
-              className="group flex items-start gap-3.5 p-4 rounded-xl border border-slate-200 hover:border-amber-400 hover:bg-amber-50/40 transition-all"
-            >
-              <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 group-hover:scale-105 transition-transform flex-shrink-0">
-                <HiOutlineBeaker className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-800 group-hover:text-amber-600 transition-colors">
-                  Lab Generator
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Highest Avg Template
+              </p>
+              {aiUsage.highestAvgTemplate ? (
+                <>
+                  <p className="text-sm font-bold text-slate-900 mt-1.5 truncate">
+                    {aiUsage.highestAvgTemplate.name}
+                  </p>
+                  <p className="text-xs font-mono font-bold text-blue-700 mt-0.5">
+                    {aiUsage.highestAvgTemplate.avgTokens.toLocaleString()} avg tokens/run
+                  </p>
+                </>
+              ) : (
+                <p className="text-xs text-slate-400 mt-2">
+                  No AI generation runs recorded yet
                 </p>
-                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                  Upload CSV/Excel & generate batch reports
-                </p>
-              </div>
-            </Link>
+              )}
+            </div>
 
-            <Link
-              href="/admin/templates"
-              className="group flex items-start gap-3.5 p-4 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 transition-all"
-            >
-              <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100 group-hover:scale-105 transition-transform flex-shrink-0">
-                <HiOutlinePaintBrush className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-800 group-hover:text-emerald-600 transition-colors">
-                  Template Studio
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Est. Monthly Cost
                 </p>
-                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                  Visual drag-and-drop template builder
-                </p>
+                <HiOutlineCurrencyDollar className="w-4 h-4 text-emerald-600" />
               </div>
-            </Link>
+              {aiUsage.costEstimate.hasPlan ? (
+                <>
+                  <p className="text-2xl font-extrabold text-emerald-700 mt-1 font-mono">
+                    {aiUsage.costEstimate.currency}{" "}
+                    {aiUsage.costEstimate.estimatedCurrentCost.toFixed(2)}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1 truncate">
+                    Plan: {aiUsage.costEstimate.planName}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-bold text-slate-700 mt-1.5">
+                    Plan Setup Pending
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {session.role === "ADMIN" ? (
+                      <Link href="/admin/ai-usage" className="text-blue-600 font-semibold hover:underline">
+                        Configure AI plan / rate →
+                      </Link>
+                    ) : (
+                      "Ask Admin to set AI cost rates"
+                    )}
+                  </p>
+                </>
+              )}
+            </div>
           </div>
+
+          {aiUsage.topDocument && (
+            <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-700">
+                <span className="font-bold text-blue-800 uppercase text-[10px] tracking-wider bg-blue-100 px-2 py-0.5 rounded-full">
+                  Highest Token Document
+                </span>
+                <span className="font-semibold text-slate-900">
+                  {aiUsage.topDocument.templateName}
+                </span>
+                <span className="text-slate-400">•</span>
+                <span>
+                  Patient:{" "}
+                  <Link
+                    href={`/patients/${aiUsage.topDocument.patientId}`}
+                    className="font-semibold text-blue-700 hover:underline"
+                  >
+                    {aiUsage.topDocument.patientName}
+                  </Link>{" "}
+                  ({aiUsage.topDocument.ipdNumber})
+                </span>
+                <span className="text-slate-400">•</span>
+                <span>
+                  Created by <strong>{aiUsage.topDocument.createdByName}</strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="font-mono font-bold text-blue-800">
+                  {aiUsage.topDocument.totalTokens.toLocaleString()} tokens
+                </span>
+                <Link
+                  href={`/documents/${aiUsage.topDocument.id}`}
+                  className="font-semibold text-blue-700 hover:underline"
+                >
+                  Open →
+                </Link>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Recent Admissions Table */}

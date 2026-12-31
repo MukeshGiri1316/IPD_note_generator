@@ -5,6 +5,7 @@ import { createAuditLog } from "@/lib/audit";
 import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache/server-cache";
 import { DocumentStatus, NoteType, Prisma } from "@prisma/client";
 import { ensureDefaultTemplates } from "@/lib/seed-template";
+import { linkUsageLogsToDocument } from "@/lib/ai/usage-service";
 
 export async function GET(request: NextRequest) {
   try {
@@ -81,6 +82,7 @@ export async function POST(request: NextRequest) {
       generatedContent,
       finalContent,
       status = "DRAFT",
+      usageLogIds,
     } = body;
 
     if (!admissionId || !generatedContent || !finalContent) {
@@ -126,6 +128,14 @@ export async function POST(request: NextRequest) {
       return doc;
     });
 
+    if (Array.isArray(usageLogIds) && usageLogIds.length > 0) {
+      await linkUsageLogsToDocument({
+        usageLogIds,
+        documentId: document.id,
+        userId: session.userId,
+      });
+    }
+
     await createAuditLog({
       userId: session.userId,
       action: "DOCUMENT_CREATED",
@@ -134,7 +144,7 @@ export async function POST(request: NextRequest) {
       metadata: { admissionId, status: document.status },
     });
 
-    invalidateCacheTags(CACHE_TAGS.DASHBOARD, CACHE_TAGS.DOCUMENTS);
+    invalidateCacheTags(CACHE_TAGS.DASHBOARD, CACHE_TAGS.DOCUMENTS, CACHE_TAGS.AI_USAGE);
 
     return NextResponse.json({ success: true, document }, { status: 201 });
   } catch (error) {

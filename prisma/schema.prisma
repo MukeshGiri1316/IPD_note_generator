@@ -73,6 +73,8 @@ model User {
   updatedPrompts     AiPromptConfig[]  @relation("PromptConfigUpdatedBy")
   templatePrompts    TemplatePrompt[]  @relation("TemplatePromptUpdatedBy")
   customFonts        CustomFont[]      @relation("FontCreatedBy")
+  aiUsageLogs        AiUsageLog[]      @relation("AiUsageUser")
+  billingPlans       AiBillingPlan[]   @relation("BillingPlanUpdatedBy")
 }
 
 model Patient {
@@ -88,6 +90,7 @@ model Patient {
   updatedAt     DateTime  @updatedAt
 
   admissions Admission[]
+  aiUsage    AiUsageLog[]
 
   @@index([name])
   @@index([patientNumber])
@@ -125,6 +128,7 @@ model Admission {
   ward       Ward?             @relation(fields: [wardId], references: [id], onDelete: SetNull)
   bed        Bed?              @relation(fields: [bedId], references: [id], onDelete: SetNull)
   documents  Document[]
+  aiUsage    AiUsageLog[]
 
   @@index([patientId])
   @@index([ipdNumber])
@@ -160,6 +164,7 @@ model Template {
   boundTokens   DynamicToken[]         @relation("TemplateBoundTokens")
   tokenBindings TemplateTokenBinding[]
   promptConfig  TemplatePrompt?
+  aiUsageLogs   AiUsageLog[]
 
   @@index([status])
   @@index([category])
@@ -259,30 +264,35 @@ model SavedComponent {
 }
 
 model Document {
-  id               String         @id @default(cuid())
-  admissionId      String
-  templateId       String
-  createdById      String
-  noteType         NoteType
-  generatedContent Json
-  finalContent     Json
-  templateVersion  Int
-  status           DocumentStatus @default(DRAFT)
-  approvedById     String?
-  approvedAt       DateTime?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
+  id                 String         @id @default(cuid())
+  admissionId        String
+  templateId         String
+  createdById        String
+  noteType           NoteType
+  generatedContent   Json
+  finalContent       Json
+  templateVersion    Int
+  status             DocumentStatus @default(DRAFT)
+  aiPromptTokens     Int            @default(0)
+  aiCompletionTokens Int            @default(0)
+  aiTotalTokens      Int            @default(0)
+  approvedById       String?
+  approvedAt         DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
 
-  admission  Admission         @relation(fields: [admissionId], references: [id], onDelete: Cascade)
-  template   Template          @relation(fields: [templateId], references: [id])
-  createdBy  User              @relation("CreatedBy", fields: [createdById], references: [id])
-  approvedBy User?             @relation("ApprovedBy", fields: [approvedById], references: [id])
-  versions   DocumentVersion[]
+  admission   Admission         @relation(fields: [admissionId], references: [id], onDelete: Cascade)
+  template    Template          @relation(fields: [templateId], references: [id])
+  createdBy   User              @relation("CreatedBy", fields: [createdById], references: [id])
+  approvedBy  User?             @relation("ApprovedBy", fields: [approvedById], references: [id])
+  versions    DocumentVersion[]
+  aiUsageLogs AiUsageLog[]
 
   @@index([admissionId])
   @@index([noteType])
   @@index([status])
   @@index([createdById])
+  @@index([aiTotalTokens])
 }
 
 model DocumentVersion {
@@ -543,5 +553,63 @@ model Bed {
   @@unique([wardId, bedNumber])
   @@index([wardId])
   @@index([status])
+  @@index([isActive])
+}
+
+// ---------------------------------------------------------------------------
+// AI Token Usage Tracking & Billing Plan Setup
+// ---------------------------------------------------------------------------
+
+model AiUsageLog {
+  id               String   @id @default(cuid())
+  userId           String
+  patientId        String?
+  admissionId      String?
+  templateId       String?
+  documentId       String?
+  provider         String   // "gemini" | "openai"
+  model            String
+  operation        String   @default("FULL_NOTE") // FULL_NOTE, SECTION_REGEN, BUILDER_NOTE, BUILDER_TOKEN_REGEN
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  totalTokens      Int      @default(0)
+  isCached         Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  user      User       @relation("AiUsageUser", fields: [userId], references: [id], onDelete: Cascade)
+  patient   Patient?   @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  admission Admission? @relation(fields: [admissionId], references: [id], onDelete: SetNull)
+  template  Template?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  document  Document?  @relation(fields: [documentId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([templateId, createdAt])
+  @@index([patientId, createdAt])
+  @@index([documentId])
+  @@index([userId, createdAt])
+}
+
+model AiBillingPlan {
+  id                    String   @id @default(cuid())
+  name                  String   @default("Default AI Plan")
+  provider              String   @default("gemini")
+  model                 String?
+  currency              String   @default("USD")
+  billingMode           String   @default("PER_TOKEN") // PER_TOKEN | MONTHLY_SUBSCRIPTION | HYBRID
+  inputCostPerMillion   Float    @default(0)
+  outputCostPerMillion  Float    @default(0)
+  costPerToken          Float    @default(0)
+  monthlyBaseFee        Float    @default(0)
+  includedMonthlyTokens Int?
+  planDocumentName      String?
+  planDocumentUrl       String?
+  notes                 String?  @db.Text
+  isActive              Boolean  @default(true)
+  updatedById           String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  updatedBy User? @relation("BillingPlanUpdatedBy", fields: [updatedById], references: [id])
+
   @@index([isActive])
 }

@@ -10,12 +10,14 @@ interface BuilderTokenFormProps {
   templateId: string;
   admissionId: string;
   patientId?: string;
+  documentId?: string;
   aiTokens: DynamicTokenDTO[];
   systemTokens: DynamicTokenDTO[];
   values: Record<string, string>;
   onChangeValues: (updated: Record<string, string>) => void;
   onSaveDraft: (content: Record<string, string>) => void;
   onPreview: (content: Record<string, string>) => void;
+  onUsageLogged?: (usageLogId: string) => void;
   isSaving?: boolean;
 }
 
@@ -28,12 +30,14 @@ function countWords(str: string): number {
 export default function BuilderTokenForm({
   templateId,
   admissionId,
+  documentId,
   aiTokens,
   systemTokens,
   values,
   onChangeValues,
   onSaveDraft,
   onPreview,
+  onUsageLogged,
   isSaving = false,
 }: BuilderTokenFormProps) {
   const feedback = useFeedback();
@@ -83,6 +87,7 @@ export default function BuilderTokenForm({
         body: JSON.stringify({
           admissionId,
           templateId,
+          ...(documentId ? { documentId } : {}),
           sectionKey: token.key,
           sectionLabel: token.title,
         }),
@@ -90,6 +95,9 @@ export default function BuilderTokenForm({
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Failed to regenerate token");
+      }
+      if (data.usageLogId) {
+        onUsageLogged?.(String(data.usageLogId));
       }
       if (data.content !== undefined) {
         handleFieldChange(token.key, String(data.content));

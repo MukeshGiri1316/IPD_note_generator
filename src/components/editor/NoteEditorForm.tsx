@@ -7,22 +7,26 @@ import { FiEye, FiSave } from "react-icons/fi";
 
 interface NoteEditorFormProps {
   admissionId: string;
+  documentId?: string;
   templateSlug?: string;
   initialContent: Record<string, string>;
   onSaveDraft: (content: Record<string, string>) => Promise<void>;
   onPreview: (content: Record<string, string>) => void;
   isSaving: boolean;
   onChangeContent?: (content: Record<string, string>) => void;
+  onUsageLogged?: (usageLogId: string) => void;
 }
 
 export default function NoteEditorForm({
   admissionId,
+  documentId,
   templateSlug = "discharge-summary",
   initialContent,
   onSaveDraft,
   onPreview,
   isSaving,
   onChangeContent,
+  onUsageLogged,
 }: NoteEditorFormProps) {
   const [content, setContent] = useState<Record<string, string>>(initialContent || {});
   const contentRef = useRef<Record<string, string>>(initialContent || {});
@@ -57,6 +61,7 @@ export default function NoteEditorForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           admissionId,
+          ...(documentId ? { documentId } : {}),
           templateSlug,
           sectionKey,
           sectionLabel: label,
@@ -66,6 +71,9 @@ export default function NoteEditorForm({
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Failed to regenerate section");
+      }
+      if (data.usageLogId) {
+        onUsageLogged?.(String(data.usageLogId));
       }
 
       const next = {

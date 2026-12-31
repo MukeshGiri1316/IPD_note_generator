@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 
 export const CACHE_TAGS = {
   DASHBOARD: "dashboard-summary",
+  AI_USAGE: "ai-usage-analytics",
   TEMPLATES: "templates-list",
   TOKENS: "dynamic-tokens",
   PROMPTS: "ai-prompts",

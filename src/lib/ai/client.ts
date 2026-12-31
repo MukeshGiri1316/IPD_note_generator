@@ -68,6 +68,43 @@ export function getAIConfig(): AIConfig {
   return { provider: "openai", model, apiKey };
 }
 
+export interface AIUsageMetrics {
+  provider: AIProvider;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+export interface AICompletionResult {
+  content: string;
+  usage: AIUsageMetrics;
+}
+
+function estimateTokenCount(text: string): number {
+  const len = (text || "").length;
+  return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
+}
+
+/**
+ * Execute chat completion using either OpenAI or Gemini and return text + token usage.
+ */
+export async function completeChatWithUsage(params: {
+  systemPrompt: string;
+  userPrompt: string;
+  jsonMode?: boolean;
+  temperature?: number;
+  maxTokens?: number;
+}): Promise<AICompletionResult> {
+  const config = getAIConfig();
+
+  if (config.provider === "gemini") {
+    return await completeWithGemini(config, params);
+  }
+
+  return await completeWithOpenAI(config, params);
+}
+
 /**
  * Execute chat completion using either OpenAI or Gemini.
  */
@@ -78,13 +115,8 @@ export async function completeChat(params: {
   temperature?: number;
   maxTokens?: number;
 }): Promise<string> {
-  const config = getAIConfig();
-
-  if (config.provider === "gemini") {
-    return await completeWithGemini(config, params);
-  }
-
-  return await completeWithOpenAI(config, params);
+  const res = await completeChatWithUsage(params);
+  return res.content;
 }
 
 /**
@@ -99,7 +131,7 @@ async function completeWithOpenAI(
     temperature?: number;
     maxTokens?: number;
   }
-): Promise<string> {
+): Promise<AICompletionResult> {
   const client = new OpenAI({ apiKey: config.apiKey });
 
   const response = await client.chat.completions.create({
@@ -118,7 +150,24 @@ async function completeWithOpenAI(
     throw new Error("OpenAI returned an empty response");
   }
 
-  return content;
+  const promptTokens =
+    response.usage?.prompt_tokens ??
+    estimateTokenCount(`${params.systemPrompt}\n${params.userPrompt}`);
+  const completionTokens =
+    response.usage?.completion_tokens ?? estimateTokenCount(content);
+  const totalTokens =
+    response.usage?.total_tokens ?? promptTokens + completionTokens;
+
+  return {
+    content,
+    usage: {
+      provider: config.provider,
+      model: config.model,
+      promptTokens,
+      completionTokens,
+      totalTokens,
+    },
+  };
 }
 
 /**
@@ -135,7 +184,7 @@ async function completeWithGemini(
     temperature?: number;
     maxTokens?: number;
   }
-): Promise<string> {
+): Promise<AICompletionResult> {
   try {
     const client = new OpenAI({
       apiKey: config.apiKey,
@@ -154,7 +203,26 @@ async function completeWithGemini(
     });
 
     const content = response.choices[0]?.message?.content;
-    if (content) return content;
+    if (content) {
+      const promptTokens =
+        response.usage?.prompt_tokens ??
+        estimateTokenCount(`${params.systemPrompt}\n${params.userPrompt}`);
+      const completionTokens =
+        response.usage?.completion_tokens ?? estimateTokenCount(content);
+      const totalTokens =
+        response.usage?.total_tokens ?? promptTokens + completionTokens;
+
+      return {
+        content,
+        usage: {
+          provider: config.provider,
+          model: config.model,
+          promptTokens,
+          completionTokens,
+          totalTokens,
+        },
+      };
+    }
   } catch (error) {
     console.warn("Gemini OpenAI-compatible endpoint error, attempting native REST fallback:", error);
   }
@@ -175,7 +243,7 @@ async function completeWithGeminiNativeRest(
     temperature?: number;
     maxTokens?: number;
   }
-): Promise<string> {
+): Promise<AICompletionResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent?key=${config.apiKey}`;
 
   const response = await fetch(url, {
@@ -210,7 +278,24 @@ async function completeWithGeminiNativeRest(
     throw new Error("Gemini returned an empty response");
   }
 
-  return text;
+  const promptTokens =
+    data.usageMetadata?.promptTokenCount ??
+    estimateTokenCount(`${params.systemPrompt}\n${params.userPrompt}`);
+  const completionTokens =
+    data.usageMetadata?.candidatesTokenCount ?? estimateTokenCount(text);
+  const totalTokens =
+    data.usageMetadata?.totalTokenCount ?? promptTokens + completionTokens;
+
+  return {
+    content: text,
+    usage: {
+      provider: config.provider,
+      model: config.model,
+      promptTokens,
+      completionTokens,
+      totalTokens,
+    },
+  };
 }
 
 /**

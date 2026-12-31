@@ -8,6 +8,8 @@ import { isVisualBuilderTemplate } from "@/lib/template-builder/builder-doc-help
 import { ADMISSION_FULL_INCLUDE } from "@/lib/hospital/admission-context";
 import { DischargeSummaryInput } from "@/lib/ai/prompts/discharge-summary";
 import { DoctorInitialAssessmentInput } from "@/lib/ai/prompts/doctor-initial-assessment";
+import { recordAiUsage } from "@/lib/ai/usage-service";
+import { ensureDefaultTemplates } from "@/lib/seed-template";
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,6 +17,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const {
       admissionId,
+      documentId,
       sectionKey,
       sectionLabel,
       templateSlug = "discharge-summary",
@@ -49,11 +52,25 @@ export async function POST(request: NextRequest) {
       });
 
       if (builderTemplate && isVisualBuilderTemplate(builderTemplate)) {
-        const content = await regenerateTokenForBuilderTemplate({
+        const result = await regenerateTokenForBuilderTemplate({
           templateId: builderTemplate.id,
           admissionId,
           tokenKey: sectionKey,
           customInstruction,
+        });
+
+        const usageLogId = await recordAiUsage({
+          userId: session.userId,
+          patientId: admission.patientId,
+          admissionId,
+          templateId: builderTemplate.id,
+          documentId: documentId || null,
+          provider: result.usage.provider,
+          model: result.usage.model,
+          operation: "BUILDER_TOKEN_REGEN",
+          promptTokens: result.usage.promptTokens,
+          completionTokens: result.usage.completionTokens,
+          totalTokens: result.usage.totalTokens,
         });
 
         await createAuditLog({
@@ -61,13 +78,19 @@ export async function POST(request: NextRequest) {
           action: "AI_REGENERATE_BUILDER_TOKEN",
           entityType: "Admission",
           entityId: admissionId,
-          metadata: { templateId: builderTemplate.id, tokenKey: sectionKey },
+          metadata: {
+            templateId: builderTemplate.id,
+            tokenKey: sectionKey,
+            totalTokens: result.usage.totalTokens,
+          },
         });
 
         return NextResponse.json({
           success: true,
           sectionKey,
-          content,
+          content: result.content,
+          usageLogId,
+          usage: result.usage,
         });
       }
     }
@@ -115,20 +138,46 @@ export async function POST(request: NextRequest) {
           dischargeDate: admission.dischargeDate ? admission.dischargeDate.toISOString().split("T")[0] : undefined,
         };
 
-    const content = await regenerateSection(aiInput, sectionKey, sectionLabel, templateSlug);
+    await ensureDefaultTemplates();
+    const resolvedBuiltIn = await prisma.template.findUnique({
+      where: { slug: templateSlug },
+      select: { id: true },
+    });
+
+    const result = await regenerateSection(aiInput, sectionKey, sectionLabel, templateSlug);
+
+    const usageLogId = await recordAiUsage({
+      userId: session.userId,
+      patientId: admission.patientId,
+      admissionId,
+      templateId: resolvedBuiltIn?.id || null,
+      documentId: documentId || null,
+      provider: result.usage.provider,
+      model: result.usage.model,
+      operation: "SECTION_REGEN",
+      promptTokens: result.usage.promptTokens,
+      completionTokens: result.usage.completionTokens,
+      totalTokens: result.usage.totalTokens,
+    });
 
     await createAuditLog({
       userId: session.userId,
       action: "AI_SECTION_REGENERATED",
       entityType: "Admission",
       entityId: admissionId,
-      metadata: { sectionKey, templateSlug },
+      metadata: {
+        sectionKey,
+        templateSlug,
+        totalTokens: result.usage.totalTokens,
+      },
     });
 
     return NextResponse.json({
       success: true,
       sectionKey,
-      content,
+      content: result.content,
+      usageLogId,
+      usage: result.usage,
     });
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") {
